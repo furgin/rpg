@@ -1,0 +1,107 @@
+local _, RPG = ...
+local trim = RPG.Trim
+local transferHeader = "# RPG Phrasebook 1"
+
+function RPG.CopyPhrases(phrases)
+    local copy = {}
+    for index, phrase in ipairs(phrases or {}) do
+        local entry = { text = type(phrase) == "string" and phrase or (type(phrase) == "table" and phrase.text or nil) }
+        if type(phrase) == "table" then
+            for _, group in ipairs(RPG.ConditionGroups) do
+                if type(phrase[group.field]) == "table" then
+                    entry[group.field] = {}
+                    for i, value in ipairs(phrase[group.field]) do entry[group.field][i] = value end
+                else
+                    entry[group.field] = phrase[group.field]
+                end
+            end
+        end
+        copy[index] = entry
+    end
+    return copy
+end
+
+function RPG.PhraseSummary(phrase)
+    local parts = {}
+    for _, group in ipairs(RPG.ConditionGroups) do
+        local values = phrase[group.field]
+        if values then
+            local names = {}
+            for _, value in ipairs(values) do
+                for _, option in ipairs(group.options) do
+                    if value == option.value then names[#names + 1] = option.label end
+                end
+            end
+            parts[#parts + 1] = group.label .. ": " .. table.concat(names, " or ")
+        end
+    end
+    return #parts > 0 and table.concat(parts, " / ") or "Any target"
+end
+
+function RPG.EditorPhraseText(phrases)
+    if type(phrases) ~= "table" or #phrases == 0 then return nil, "Add or import at least one phrase." end
+    local normalized = RPG.CopyPhrases(phrases)
+    for index, phrase in ipairs(normalized) do
+        if type(phrase.text) ~= "string" or trim(phrase.text) == "" then
+            return nil, "Phrase " .. index .. ": enter some spoken text."
+        end
+        if #trim(phrase.text) > 255 or phrase.text:find("%c") then
+            return nil, "Phrase " .. index .. ": use one line of at most 255 UTF-8 bytes."
+        end
+        phrase.text = trim(phrase.text)
+    end
+    return RPG.FormatPhrases(normalized)
+end
+
+function RPG.ExportPhrasebook(name, book, includeSettings)
+    local text, err = RPG.EditorPhraseText(book.phrases)
+    if not text then return nil, err end
+    if not includeSettings then return text end
+    local valid, validationError, cleanName = RPG.BuildBook(name, book.chance, text, book.cooldownSeconds, book.alwaysActive)
+    if not valid then return nil, validationError end
+    return table.concat({ transferHeader, "name: " .. cleanName, "chance: " .. valid.chance,
+        "cooldown: " .. valid.cooldownSeconds, "always-active: " .. tostring(valid.alwaysActive), "", text }, "\n")
+end
+
+function RPG.ImportPhrasebook(text)
+    if type(text) ~= "string" then return nil, "Paste phrasebook text first." end
+    text = text:gsub("^\239\187\191", ""):gsub("\r\n", "\n"):gsub("\r", "\n")
+    local originalText, leadingLines = text, 0
+    while text:match("^[ \t]*\n") do
+        text = text:gsub("^[ \t]*\n", "", 1)
+        leadingLines = leadingLines + 1
+    end
+    if not text:match("^# RPG Phrasebook") then
+        local phrases, err = RPG.ParsePhrases(originalText)
+        if not phrases then return nil, err end
+        return { phrases = phrases }
+    end
+    local first = text:match("^([^\n]*)")
+    if first ~= transferHeader then return nil, "Unsupported phrasebook format. Expected " .. transferHeader .. "." end
+    local header, body = text:match("^(.-)\n[ \t]*\n(.*)$")
+    if not header then return nil, "Separate the book settings and phrases with a blank line." end
+    local metadata, headerLines = {}, 0
+    local allowed = { name = true, chance = true, cooldown = true, ["always-active"] = true }
+    for line in (header .. "\n"):gmatch("(.-)\n") do
+        headerLines = headerLines + 1
+        if headerLines > 1 then
+            local key, value = line:match("^([%a-]+):%s*(.-)%s*$")
+            key = key and key:lower()
+            if not key or not allowed[key] then return nil, "Line " .. (headerLines + leadingLines) .. ": unknown book setting." end
+            if metadata[key] then return nil, "Line " .. (headerLines + leadingLines) .. ": duplicate " .. key .. " setting." end
+            metadata[key] = value
+        end
+    end
+    for _, key in ipairs({ "name", "chance", "cooldown", "always-active" }) do
+        if metadata[key] == nil then return nil, "Missing " .. key .. " book setting." end
+    end
+    local active = metadata["always-active"]:lower()
+    if active ~= "true" and active ~= "false" then return nil, "Always active must be true or false." end
+    local book, err, name = RPG.BuildBook(metadata.name, metadata.chance, body, metadata.cooldown, active == "true")
+    if not book then
+        err = err:gsub("^Line (%d+):", function(line) return "Line " .. (tonumber(line) + headerLines + leadingLines + 1) .. ":" end)
+        return nil, err
+    end
+    book.name = name
+    return book
+end

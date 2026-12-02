@@ -1,0 +1,24 @@
+# Development dependencies and release artifacts
+/node_modules/
+/dist/
+*.zip
+
+# Local scratch files, IDE state, and machine-specific agent configuration
+/.tmp/
+/.idea/
+/rpg-sync.config.toml
+
+# Logs and local environment files
+*.log
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Editor backups and operating system metadata
+*~
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+Desktop.ini

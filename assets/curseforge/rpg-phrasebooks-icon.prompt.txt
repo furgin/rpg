@@ -1,0 +1,9 @@
+Generated with the built-in image_gen tool.
+
+Use case: stylized-concept.
+Asset type: a finished square icon for the World of Warcraft add-on RPG Phrasebooks, suitable as a CurseForge project avatar and readable as a small thumbnail.
+Primary request: an original fantasy phrasebook and speech emblem. A chunky open leather-bound book with thick warm parchment pages is the main silhouette. A single luminous speech bubble with three simple dots floats immediately above the pages, clearly expressing spoken roleplaying phrases.
+Style/medium: polished hand-painted fantasy game inventory icon, sculptural shapes, confident broad brushwork, rich tactile leather and parchment, restrained magical glow, clean professional finish.
+Composition: one centered emblem, square 1:1 canvas, large simple silhouette filling roughly 75 percent of the canvas, generous safe margins, uncluttered dark backdrop with a subtle vignette, strongly readable at 64 pixels. Warm parchment and aged brass details naturally separate from the dark background. The book and speech bubble feel like one unified symbol.
+Lighting/mood: warm inviting storytelling magic, crisp illuminated edges and deep shadows.
+Constraints: deliver only the finished icon, full square opaque background, no presentation mockup, no grid, no text or letters, no title, no watermark, no game logos, no fine decorative clutter.

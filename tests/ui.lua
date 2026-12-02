@@ -1,0 +1,661 @@
+-- Exercise the real callbacks. Native layout and clipboard shortcuts still need WoW.
+local RPG = {}
+for _, file in ipairs({ "Core", "Phrases", "Editor" }) do assert(loadfile("RPG/" .. file .. ".lua"))("RPG", RPG) end
+local widgets, popup, frame, printed = {}, nil, nil, {}
+local Widget = {}
+Widget.__index = Widget
+local function widget(kind, name, parent)
+    local control = setmetatable({ kind = kind, name = name, parent = parent,
+        scripts = {}, shown = true, enabled = true, text = "", width = 1, height = 1 }, Widget)
+    widgets[#widgets + 1] = control
+    return control
+end
+function Widget:SetText(value)
+    self.text = tostring(value)
+    if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self, false) end
+end
+function Widget:GetText() return self.text end
+function Widget:SetScript(event, callback) self.scripts[event] = callback end
+function Widget:HookScript(event, callback)
+    local old = self.scripts[event]
+    self.scripts[event] = function(...) if old then old(...) end; callback(...) end
+end
+function Widget:SetSize(width, height) self.width, self.height = width, height end
+function Widget:SetWidth(width) self.width = width end
+function Widget:SetHeight(height) self.height = height end
+function Widget:GetWidth() return self.width end
+function Widget:GetHeight() return self.height end
+function Widget:SetPoint(point, x, y) self.point, self.x, self.y = point, x, y end
+function Widget:SetScale(scale) self.scale = scale end
+function Widget:GetFrameLevel() return self.level or 1 end
+function Widget:SetFrameLevel(level) self.level = level end
+function Widget:SetPropagateKeyboardInput(value) self.propagate = value end
+function Widget:CreateTexture() return widget("Texture", nil, self) end
+function Widget:SetHighlightTexture(path) self.highlightTexture = self:CreateTexture(); self.highlightTexture.path = path end
+function Widget:GetHighlightTexture() return self.highlightTexture end
+function Widget:SetAlpha(value) self.alpha = value end
+function Widget:SetTexture(path) self.path = path end
+function Widget:SetColorTexture(r, g, b, a) self.color = { r, g, b, a } end
+function Widget:SetEnabled(enabled) self.enabled = enabled end
+function Widget:SetChecked(checked) self.checked = checked end
+function Widget:GetChecked() return self.checked end
+function Widget:SetMultiLine(value) self.multiline = value end
+function Widget:SetMaxLetters(value) self.maxLetters = value end
+function Widget:SetScrollChild(child) self.child = child end
+function Widget:SetVerticalScroll(value)
+    local limit = math.max(0, (self.child and self.child.height or 0) - self.height)
+    value = math.max(0, math.min(value, limit))
+    local old = self.scroll or 0
+    self.scroll = value
+    if old ~= value and self.scripts.OnVerticalScroll then self.scripts.OnVerticalScroll(self, value) end
+end
+function Widget:GetVerticalScroll() return self.scroll or 0 end
+function Widget:UpdateScrollChildRect()
+    if self.scroll and self.scroll > math.max(0, (self.child and self.child.height or 0) - self.height) then
+        self:SetVerticalScroll(self.scroll)
+    end
+end
+function Widget:SetFocus()
+    self.focused = true
+    if self.scripts.OnEditFocusGained then self.scripts.OnEditFocusGained(self) end
+end
+function Widget:ClearFocus() self.focused = false end
+function Widget:HighlightText() self.allSelected = true end
+function Widget:LockHighlight() self.highlighted = true end
+function Widget:UnlockHighlight() self.highlighted = false end
+function Widget:IsShown() return self.shown end
+function Widget:Show() self.shown = true end
+function Widget:Hide()
+    local wasShown = self.shown
+    self.shown = false
+    if wasShown and self.scripts.OnHide then self.scripts.OnHide(self) end
+end
+function Widget:SetShown(value) if value then self:Show() else self:Hide() end end
+function Widget:CreateFontString() return widget("FontString", nil, self) end
+function Widget:GetFontString()
+    if not self.font then self.font = self:CreateFontString() end
+    return self.font
+end
+function Widget:EnterText(value)
+    self:SetText(value)
+    if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self, true) end
+end
+function Widget:Insert(value)
+    local cursor = self.cursor or #self.text
+    self:SetText(self.text:sub(1, cursor) .. value .. self.text:sub(cursor + 1))
+    self.cursor = cursor + #value
+end
+for _, method in ipairs({ "SetAutoFocus", "SetFrameStrata", "SetClampedToScreen", "SetMovable",
+    "EnableMouse", "RegisterForDrag", "StartMoving", "StopMovingOrSizing", "SetJustifyH",
+    "SetTextColor", "SetBackdrop", "SetBackdropColor", "SetFontObject", "SetTextInsets",
+    "SetWordWrap", "SetAllPoints", "ClearAllPoints", "EnableKeyboard" }) do Widget[method] = function() end end
+CreateFrame = function(kind, name, parent, template)
+    local control = widget(kind, name, parent)
+    if template == "BasicFrameTemplateWithInset" then control.TitleText = control:CreateFontString() end
+    if name == "RPGPhrasebooksFrame" then frame = control end
+    if kind == "CheckButton" then control.Text = control:CreateFontString() end
+    return control
+end
+UIParent = widget("Frame")
+UIParent:SetSize(1024, 768)
+UISpecialFrames, StaticPopupDialogs = {}, {}
+YES, CANCEL = "Yes", "Cancel"
+StaticPopup_Show = function(key, text, _, action) popup = { key = key, text = text, action = action } end
+GameTooltip = { SetOwner = function() end, SetText = function(self, text) self.text = text end,
+    AddLine = function(self, text) self.line = text end, Show = function() end, Hide = function() end }
+RPG.Print = function(text) printed[#printed + 1] = text end
+local function equal(actual, expected)
+    assert(actual == expected, "expected " .. tostring(expected) .. ", got " .. tostring(actual))
+end
+local function visible(control)
+    while control do if not control.shown then return false end; control = control.parent end
+    return true
+end
+local function control(text)
+    for _, item in ipairs(widgets) do
+        if item.kind == "Button" and item.text == text and visible(item) then return item end
+    end
+    error("Missing button: " .. text)
+end
+local function click(text)
+    local item = control(text)
+    assert(item.enabled, "Disabled button: " .. text)
+    item.scripts.OnClick(item)
+end
+local function setCheck(item, value)
+    assert(item.enabled, "Disabled checkbox")
+    item:SetChecked(value)
+    item.scripts.OnClick(item)
+end
+local function edit(index)
+    frame.phraseScroll:SetVerticalScroll((index - 1) * frame.phraseRowHeight)
+    for _, row in ipairs(frame.phraseRows) do
+        if row.phraseIndex == index and row.shown then row.scripts.OnClick(row); return row end
+    end
+    error("Missing phrase row: " .. index)
+end
+local function openConditions(group)
+    local selector = frame.phraseDialog.selectors[group]
+    selector.scripts.OnClick(selector)
+end
+local function toggle(group, value, checked)
+    openConditions(group)
+    for _, item in ipairs(frame.phraseDialog.flyout.controls) do
+        if item.optionValue == value and item.shown then setCheck(item, checked); click("Done"); return end
+    end
+    error("Missing condition choice: " .. value)
+end
+local function addPhrase(text)
+    click("Add phrase")
+    frame.phraseDialog.textInput:EnterText(text)
+    click("Apply")
+end
+local function bookSettings(values)
+    click("Book settings")
+    for key, value in pairs(values) do
+        if key ~= "alwaysActive" then frame.fields[key]:EnterText(value) end
+    end
+    if values.alwaysActive ~= nil then setCheck(frame.fields.alwaysActive, values.alwaysActive) end
+    click("Apply")
+end
+local function importText(text, append)
+    click("Import")
+    frame.transfer.textInput:EnterText(text)
+    click("Review import")
+    assert(frame.transfer.applyButton.enabled, frame.transfer.status:GetText())
+    if append then setCheck(frame.transfer.appendToggle, true) end
+    click("Import to draft")
+end
+local function accept()
+    assert(popup, "Expected confirmation")
+    local pending = popup
+    popup = nil
+    StaticPopupDialogs[pending.key].OnAccept(nil, pending.action)
+end
+local function fixture(saved)
+    widgets, popup, frame, printed = {}, nil, nil, {}
+    RPG.Initialize(saved or { books = { Greeting = { chance = 100, phrases = { "Global hello" } } } }, {})
+    assert(loadfile("RPG/UI.lua"))("RPG", RPG)
+    RPG.ToggleUI()
+end
+local passed = 0
+local function test(name, run)
+    local ok, err = pcall(run)
+    if not ok then io.stderr:write(name .. ": " .. tostring(err) .. "\n"); os.exit(1) end
+    passed = passed + 1
+    print("PASS " .. name)
+end
+
+test("main window is a compact phrase list with separate editors", function()
+    fixture()
+    equal(frame.width, 900)
+    equal(frame.height, 650)
+    equal(frame.scale, 1)
+    equal(frame.phraseDialog:IsShown(), false)
+    equal(frame.bookDialog:IsShown(), false)
+    equal(frame.optionsDialog:IsShown(), false)
+    equal(frame.transfer:IsShown(), false)
+    equal(frame.phraseRows[1].textLabel:GetText(), "Global hello")
+    equal(frame.phraseRows[1].summaryLabel:GetText(), "Any target")
+    equal(frame.fields.macro:GetText(), '/rpg say global "Greeting"')
+    equal(frame.dirty, false)
+    assert(frame.phrases[1] ~= RPG.db.books.Greeting.phrases[1])
+end)
+
+test("clicking a row opens an isolated editor with readable condition selectors", function()
+    fixture({ books = { Greeting = { chance = 100, phrases = {
+        { text = "Hello, {target}!", targetTypes = { "undead", "humanoid" }, reactions = { "friendly" }, social = { "guild", "recent-group" } },
+        "Anyone", } } } })
+    edit(1)
+    local dialog = frame.phraseDialog
+    equal(dialog:IsShown(), true)
+    equal(dialog.textInput:GetText(), "Hello, {target}!")
+    equal(dialog.selectors.target:GetText(), "Undead or Humanoid")
+    equal(dialog.selectors.reaction:GetText(), "Friendly")
+    equal(dialog.selectors.social:GetText(), "Guildmate or Recent ally")
+    assert(dialog.working.social ~= frame.phrases[1].social)
+    equal(dialog.flyout:IsShown(), false)
+    openConditions("target")
+    equal(#dialog.flyout.controls, 15)
+    equal(dialog.flyout.controls[15].Text:GetText(), "Aberration")
+    click("Done")
+    click("Cancel")
+    equal(frame.dirty, false)
+end)
+
+test("Cancel discards text and condition changes without dirtying or modifying the book draft", function()
+    fixture()
+    edit(1)
+    frame.phraseDialog.textInput:EnterText("Cancelled text")
+    toggle("target", "undead", true)
+    toggle("social", "guild", true)
+    equal(frame.phrases[1].text, "Global hello")
+    equal(frame.phrases[1].social, nil)
+    equal(frame.dirty, false)
+    click("Cancel")
+    equal(frame.phrases[1].text, "Global hello")
+    equal(RPG.db.books.Greeting.phrases[1].text, "Global hello")
+    edit(1)
+    equal(frame.phraseDialog.textInput:GetText(), "Global hello")
+    equal(frame.phraseDialog.selectors.social:GetText(), "Any")
+    click("Cancel")
+end)
+
+test("Apply updates only the draft and Save commits text, conditions and cursor insertion", function()
+    fixture()
+    edit(1)
+    frame.phraseDialog.textInput:EnterText("Hello, !")
+    frame.phraseDialog.textInput.cursor = 7
+    click("Insert target name")
+    toggle("target", "undead", true)
+    toggle("target", "demon", true)
+    toggle("reaction", "friendly", true)
+    toggle("social", "guild", true)
+    toggle("social", "recent-group", true)
+    click("Apply")
+    equal(frame.phraseDialog:IsShown(), false)
+    equal(frame.phrases[1].text, "Hello, {target}!")
+    equal(frame.phrases[1].social[2], "recent-group")
+    equal(RPG.db.books.Greeting.phrases[1].text, "Global hello")
+    equal(frame.dirty, true)
+    assert(frame.phraseRows[1].summaryLabel:GetText():find("Undead", 1, true))
+    click("Save")
+    equal(RPG.db.books.Greeting.phrases[1].text, "Hello, {target}!")
+    equal(frame.dirty, false)
+end)
+
+test("adding a phrase is cancellable and literal spoken text stays literal", function()
+    fixture()
+    click("Add phrase")
+    equal(#frame.phrases, 1)
+    click("Cancel")
+    equal(#frame.phrases, 1)
+    equal(frame.dirty, false)
+    click("Add phrase")
+    click("Apply")
+    equal(frame.phraseDialog:IsShown(), true)
+    assert(frame.phraseDialog.status:GetText():find("enter some spoken text", 1, true))
+    frame.phraseDialog.textInput:EnterText("[social=guild] Literal text")
+    click("Apply")
+    equal(#frame.phrases, 2)
+    equal(frame.phrases[2].social, nil)
+    equal(frame.phraseIndex, 2)
+    click("Save")
+    equal(RPG.db.books.Greeting.phrases[2].text, "[social=guild] Literal text")
+end)
+
+test("condition menus expose every supported value and Any clears only that group", function()
+    fixture()
+    edit(1)
+    for _, group in ipairs(RPG.ConditionGroups) do
+        for _, option in ipairs(group.options) do toggle(group.key, option.value, true) end
+    end
+    openConditions("reaction")
+    click("Any")
+    equal(frame.phraseDialog.selectors.reaction:GetText(), "Any")
+    equal(#frame.phraseDialog.working.social, 2)
+    click("Done")
+    click("Apply")
+    click("Save")
+    local phrase = RPG.db.books.Greeting.phrases[1]
+    equal(#phrase.targetTypes, 15)
+    equal(phrase.reactions, nil)
+    equal(#phrase.social, 2)
+end)
+
+test("invalid phrase text cannot be applied and Cancel retains the previous draft", function()
+    fixture()
+    edit(1)
+    for _, text in ipairs({ "", "Two\nlines", string.rep("é", 128) }) do
+        frame.phraseDialog.textInput:EnterText(text)
+        click("Apply")
+        equal(frame.phraseDialog:IsShown(), true)
+        assert(frame.phraseDialog.status:GetText():find("Phrase 1:", 1, true))
+        equal(frame.phrases[1].text, "Global hello")
+        equal(frame.dirty, false)
+    end
+    frame.phraseDialog.textInput:EnterText(string.rep("é", 127) .. "!")
+    click("Apply")
+    equal(#frame.phrases[1].text, 255)
+    edit(1)
+    frame.phraseDialog.textInput:EnterText("Cancelled")
+    click("Cancel")
+    equal(#frame.phrases[1].text, 255)
+end)
+
+test("Escape closes the condition menu first and then cancels the phrase editor", function()
+    fixture()
+    edit(1)
+    frame.phraseDialog.textInput:EnterText("Cancelled")
+    openConditions("social")
+    local dialog = frame.phraseDialog
+    dialog.scripts.OnKeyDown(dialog, "ESCAPE")
+    equal(dialog.propagate, false)
+    dialog.scripts.OnKeyUp(dialog, "ESCAPE")
+    equal(dialog.flyout:IsShown(), false)
+    equal(dialog:IsShown(), true)
+    dialog.scripts.OnKeyUp(dialog, "ESCAPE")
+    equal(dialog:IsShown(), false)
+    equal(frame:IsShown(), true)
+    equal(frame.phrases[1].text, "Global hello")
+    equal(frame.dirty, false)
+end)
+
+test("closing the book preserves applied changes and cancels unapplied dialog buffers", function()
+    fixture()
+    edit(1); frame.phraseDialog.textInput:EnterText("Applied"); click("Apply")
+    edit(1); frame.phraseDialog.textInput:EnterText("Unapplied")
+    RPG.ToggleUI(); RPG.ToggleUI()
+    equal(frame.phraseDialog:IsShown(), false)
+    equal(frame.phrases[1].text, "Applied")
+    equal(frame.dirty, true)
+    equal(RPG.db.books.Greeting.phrases[1].text, "Global hello")
+end)
+
+test("deleting a phrase changes only the draft and an empty book cannot be saved", function()
+    fixture()
+    addPhrase("Second")
+    edit(2); click("Delete phrase")
+    equal(frame.phraseIndex, 1)
+    edit(1); click("Delete phrase")
+    equal(#frame.phrases, 0)
+    equal(frame.phraseIndex, nil)
+    click("Save")
+    assert(frame.status:GetText():find("at least one phrase", 1, true))
+    equal(RPG.db.books.Greeting.phrases[1].text, "Global hello")
+    addPhrase("Restored"); click("Save")
+    equal(RPG.db.books.Greeting.phrases[1].text, "Restored")
+end)
+
+test("book settings have isolated Apply and Cancel semantics and validate atomically", function()
+    fixture()
+    click("Book settings")
+    equal(frame.fields.chance.enabled, true)
+    equal(frame.fields.cooldown.enabled, true)
+    frame.fields.name:EnterText("Cancelled name")
+    setCheck(frame.fields.alwaysActive, true)
+    equal(frame.fields.chance.enabled, false)
+    equal(frame.fields.cooldown.enabled, false)
+    click("Cancel")
+    equal(frame.settings.name, "Greeting")
+    equal(frame.settings.alwaysActive, false)
+    equal(frame.dirty, false)
+    click("Book settings")
+    equal(frame.fields.chance.enabled, true)
+    equal(frame.fields.cooldown.enabled, true)
+    frame.fields.chance:EnterText("101")
+    click("Apply")
+    equal(frame.bookDialog:IsShown(), true)
+    equal(frame.settings.chance, 100)
+    click("Cancel")
+    bookSettings({ name = "Renamed", chance = "25", cooldown = "12", alwaysActive = true })
+    equal(frame.settings.name, "Renamed")
+    equal(frame.settings.chance, 25)
+    equal(frame.settings.cooldownSeconds, 12)
+    equal(frame.settings.alwaysActive, true)
+    equal(RPG.db.books.Renamed, nil)
+    click("Save")
+    equal(RPG.db.books.Greeting, nil)
+    equal(RPG.db.books.Renamed.alwaysActive, true)
+    equal(frame.fields.macro:GetText(), '/rpg say global "Renamed"')
+    click("Book settings")
+    equal(frame.fields.chance.enabled, false)
+    equal(frame.fields.cooldown.enabled, false)
+    equal(frame.fields.chance:GetText(), "25")
+    equal(frame.fields.cooldown:GetText(), "12")
+    setCheck(frame.fields.alwaysActive, false)
+    equal(frame.fields.chance.enabled, true)
+    equal(frame.fields.cooldown.enabled, true)
+    click("Apply"); click("Save")
+    equal(RPG.db.books.Renamed.alwaysActive, false)
+    equal(RPG.db.books.Renamed.chance, 25)
+    equal(RPG.db.books.Renamed.cooldownSeconds, 12)
+end)
+
+test("cancelled new books keep the current draft and applied new books start empty", function()
+    fixture()
+    click("New phrasebook")
+    frame.fields.name:EnterText("Cancelled")
+    click("Cancel")
+    equal(frame.selected, "Greeting")
+    equal(frame.settings.name, "Greeting")
+    equal(frame.dirty, false)
+    click("New phrasebook")
+    frame.fields.name:EnterText("New")
+    click("Apply")
+    equal(frame.selected, nil)
+    equal(frame.settings.name, "New")
+    equal(#frame.phrases, 0)
+    equal(RPG.db.books.New, nil)
+    addPhrase("New phrase"); click("Save")
+    equal(RPG.db.books.New.phrases[1].text, "New phrase")
+end)
+
+test("scope tabs create same-named books and dirty switches require confirmation", function()
+    fixture()
+    edit(1); frame.phraseDialog.textInput:EnterText("Draft"); click("Apply")
+    click("Character")
+    assert(popup.text:find("Discard unsaved", 1, true))
+    equal(frame.scope, "global")
+    popup = nil
+    equal(frame.phrases[1].text, "Draft")
+    click("Character"); accept()
+    bookSettings({ name = "Greeting", chance = "25" })
+    addPhrase("Character hello"); click("Save")
+    equal(RPG.character.books.Greeting.phrases[1].text, "Character hello")
+    equal(RPG.db.books.Greeting.phrases[1].text, "Global hello")
+    equal(frame.fields.macro:GetText(), '/rpg say character "Greeting"')
+    click("Global")
+    equal(frame.phrases[1].text, "Global hello")
+end)
+
+test("moves preserve conditions and cooldown history and discard only confirmed book drafts", function()
+    fixture()
+    edit(1); toggle("social", "guild", true); click("Apply")
+    bookSettings({ cooldown = "30" }); click("Save")
+    RPG.RecordAttempt("Greeting", 1000, 100, "global")
+    click("Move to Character")
+    equal(frame.scope, "character")
+    equal(RPG.character.books.Greeting.phrases[1].social[1], "guild")
+    equal(RPG.CooldownRemaining("Greeting", 1005, 105, "character"), 25)
+    assert(RPG.SaveBook(nil, "Greeting", 100, "Other", 0, "global"))
+    click("Move to Global")
+    equal(frame.scope, "character")
+    RPG.DeleteBook("Greeting", "global")
+    edit(1); frame.phraseDialog.textInput:EnterText("Draft"); click("Apply")
+    click("Move to Global"); accept()
+    equal(frame.scope, "global")
+    equal(frame.phrases[1].text, "Global hello")
+end)
+
+test("book deletion keeps its captured scope across a changed selection", function()
+    fixture()
+    assert(RPG.SaveBook(nil, "Greeting", 25, "Character hello", 0, "character"))
+    click("Character"); click("Book settings"); click("Delete book")
+    click("Global"); accept()
+    equal(RPG.character.books.Greeting, nil)
+    equal(frame.phrases[1].text, "Global hello")
+end)
+
+test("import validates atomically and editing a reviewed paste disables its Apply action", function()
+    fixture()
+    edit(1); frame.phraseDialog.textInput:EnterText("Existing draft"); click("Apply")
+    click("Import")
+    frame.transfer.textInput:EnterText("General\n\n[social=typo] Bad")
+    click("Review import")
+    equal(frame.transfer.applyButton.enabled, false)
+    assert(frame.transfer.status:GetText():find("Line 3:", 1, true))
+    equal(frame.phrases[1].text, "Existing draft")
+    frame.transfer.textInput:EnterText("[social=guild] Hello"); click("Review import")
+    equal(frame.transfer.applyButton.enabled, true)
+    frame.transfer.textInput:EnterText("Changed")
+    equal(frame.transfer.applyButton.enabled, false)
+    click("Close")
+    equal(frame.phrases[1].text, "Existing draft")
+end)
+
+test("imported conditions populate selectors and replacing or appending preserves draft isolation", function()
+    fixture()
+    importText("[ SOCIAL = Guild, Recent-Group ][reaction=Friendly][target=Humanoid] Hello, {target}!\nGeneral")
+    equal(#frame.phrases, 2)
+    edit(1)
+    equal(frame.phraseDialog.selectors.target:GetText(), "Humanoid")
+    equal(frame.phraseDialog.selectors.social:GetText(), "Guildmate or Recent ally")
+    click("Cancel")
+    importText("[social=guild] Appended", true)
+    equal(#frame.phrases, 3)
+    equal(frame.phrases[2].text, "General")
+    equal(frame.phraseIndex, 3)
+    equal(frame.settings.name, "Greeting")
+    equal(RPG.db.books.Greeting.phrases[1].text, "Global hello")
+    click("Save")
+    equal(#RPG.db.books.Greeting.phrases, 3)
+end)
+
+local wholeBook = "# RPG Phrasebook 1\nname: Imported\nchance: 1.25\ncooldown: 12\nalways-active: true\n\n[social=recent-group] Together again, {target}!"
+test("whole-book import reviews metadata and exports applied draft settings", function()
+    fixture()
+    importText(wholeBook)
+    equal(frame.settings.name, "Imported")
+    equal(frame.settings.chance, 1.25)
+    equal(frame.settings.cooldownSeconds, 12)
+    equal(frame.settings.alwaysActive, true)
+    equal(RPG.db.books.Imported, nil)
+    click("Book settings")
+    frame.fields.name:EnterText("Unapplied form")
+    click("Cancel")
+    click("Export")
+    local exported = assert(RPG.ImportPhrasebook(frame.transfer.textInput:GetText()))
+    equal(exported.name, "Imported")
+    equal(exported.chance, 1.25)
+    click("Close"); click("Save")
+    equal(RPG.db.books.Greeting, nil)
+    equal(RPG.db.books.Imported.alwaysActive, true)
+end)
+
+test("append or excluding imported settings retains metadata and collisions cannot overwrite another book", function()
+    fixture()
+    importText(wholeBook, true)
+    equal(frame.settings.name, "Greeting")
+    equal(frame.settings.chance, 100)
+    click("Save")
+    click("Import"); frame.transfer.textInput:EnterText(wholeBook); click("Review import")
+    setCheck(frame.transfer.includeSettings, false); click("Import to draft")
+    equal(frame.settings.name, "Greeting")
+    click("Save")
+    assert(RPG.SaveBook(nil, "Imported", 50, "Existing other"))
+    importText(wholeBook); click("Save")
+    equal(frame.dirty, true)
+    equal(RPG.db.books.Imported.phrases[1].text, "Existing other")
+    assert(frame.status:GetText():find("already exists", 1, true))
+end)
+
+test("export preserves unsaved literal text and condition tags and its copy field is read only", function()
+    fixture()
+    edit(1); frame.phraseDialog.textInput:EnterText("[quiet] Hello, {target}!")
+    toggle("social", "guild", true); click("Apply")
+    bookSettings({ chance = "0", alwaysActive = true })
+    click("Export")
+    local exported = frame.transfer.textInput:GetText()
+    equal(assert(RPG.ImportPhrasebook(exported)).alwaysActive, true)
+    frame.transfer.textInput:EnterText("Accidental typing")
+    equal(frame.transfer.textInput:GetText(), exported)
+    equal(frame.transfer.textInput.allSelected, true)
+    click("Phrases only")
+    equal(frame.transfer.textInput:GetText(), "[social=guild] \\[quiet] Hello, {target}!")
+    click("Close")
+    equal(RPG.db.books.Greeting.phrases[1].text, "Global hello")
+end)
+
+test("large phrase lists reuse rows and preserve the edited selection after Save", function()
+    fixture()
+    local lines = {}
+    for index = 1, 1000 do lines[index] = "[social=guild] Phrase " .. index end
+    importText(table.concat(lines, "\n"))
+    assert(#frame.phraseRows <= 8)
+    edit(900); frame.phraseDialog.textInput:EnterText("Edited 900"); toggle("social", "recent-group", true); click("Apply")
+    edit(1000)
+    equal(frame.phraseDialog.textInput:GetText(), "Phrase 1000")
+    click("Cancel"); click("Save")
+    equal(frame.phraseIndex, 1000)
+    equal(#RPG.db.books.Greeting.phrases, 1000)
+    equal(RPG.db.books.Greeting.phrases[900].text, "Edited 900")
+    equal(RPG.db.books.Greeting.phrases[900].social[2], "recent-group")
+    assert(#frame.phraseRows <= 8)
+end)
+
+test("private previews use applied draft text and conditions even with Always active", function()
+    fixture()
+    importText("[target=humanoid] [reaction=friendly] [social=guild] Hello, {target}!")
+    bookSettings({ chance = "0", alwaysActive = true })
+    local oldName, oldType, oldReaction, oldPlayer, oldGuild = UnitName, UnitCreatureType, UnitReaction, UnitIsPlayer, UnitIsInMyGuild
+    local guild = true
+    UnitName = function() return "Mr", "Corpse" end
+    UnitCreatureType = function() return "Humanoid", 7 end
+    UnitReaction = function() return 5 end
+    UnitIsPlayer = function() return true end
+    UnitIsInMyGuild = function() return guild end
+    local oldRandom = math.random
+    math.random = function(size) equal(size, 1); return 1 end
+    click("Preview")
+    equal(printed[#printed], "Preview (chance ignored): Hello, Mr Corpse!")
+    guild = false
+    math.random = function() error("social mismatch must not select even with Always active") end
+    click("Preview")
+    assert(printed[#printed]:find("No phrases match", 1, true))
+    equal(RPG.db.books.Greeting.phrases[1].text, "Global hello")
+    math.random = oldRandom
+    UnitName, UnitCreatureType, UnitReaction, UnitIsPlayer, UnitIsInMyGuild = oldName, oldType, oldReaction, oldPlayer, oldGuild
+end)
+
+test("announcement options are separate and apply immediately without altering book drafts", function()
+    fixture()
+    addPhrase("Draft")
+    click("Options")
+    for _, item in ipairs(widgets) do
+        if item.kind == "CheckButton" and visible(item) and item.Text:GetText():find("Disable announcements", 1, true) then setCheck(item, true) end
+    end
+    equal(RPG.db.disableInPvP, true)
+    equal(RPG.db.disableInDungeons, true)
+    frame.fields.sharedCooldown:EnterText("-1"); click("Set")
+    equal(RPG.db.cooldownSeconds, 0)
+    frame.fields.sharedCooldown:EnterText("12"); click("Set")
+    equal(RPG.db.cooldownSeconds, 12)
+    click("Close")
+    equal(frame.dirty, true)
+    equal(#RPG.db.books.Greeting.phrases, 1)
+end)
+
+test("malformed saved conditions are reported and never silently made unrestricted", function()
+    fixture({ books = { Broken = { chance = 100, phrases = { { text = "Restricted", social = { "unknown" } } } } } })
+    equal(#frame.phrases, 0)
+    assert(frame.status:GetText():find("invalid", 1, true))
+    click("Save")
+    equal(RPG.db.books.Broken.phrases[1].social[1], "unknown")
+    importText("[social=guild] Repaired"); click("Save")
+    equal(RPG.db.books.Broken.phrases[1].social[1], "guild")
+end)
+
+test("Say and Whisper macro choices survive scoped moves and renames without changing book data", function()
+    fixture()
+    local saved = RPG.db.books.Greeting
+    click("Whisper")
+    equal(frame.fields.macro:GetText(), '/rpg whisper global "Greeting"')
+    equal(control("Whisper").highlighted, true)
+    equal(control("Say").highlighted, false)
+    equal(frame.dirty, false)
+    equal(RPG.db.books.Greeting, saved)
+    frame.fields.macro:EnterText("Accidental typing")
+    equal(frame.fields.macro:GetText(), '/rpg whisper global "Greeting"')
+    click("Move to Character")
+    equal(frame.fields.macro:GetText(), '/rpg whisper character "Greeting"')
+    bookSettings({ name = "Renamed" }); click("Save")
+    equal(frame.fields.macro:GetText(), '/rpg whisper character "Renamed"')
+    RPG.ToggleUI(); RPG.ToggleUI()
+    equal(frame.delivery, "whisper")
+    click("Say")
+    equal(frame.fields.macro:GetText(), '/rpg say character "Renamed"')
+    equal(RPG.character.books.Renamed.delivery, nil)
+end)
+
+print(passed .. " UI tests passed.")

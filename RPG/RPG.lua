@@ -221,8 +221,10 @@ function RPG.HandleCommand(text)
 end
 
 local events = CreateFrame("Frame")
+local versionCheck
 events:RegisterEvent("ADDON_LOADED")
 events:SetScript("OnEvent", function(self, event, ...)
+    if versionCheck then versionCheck:OnEvent(event, ...) end
     if event == "CHAT_MSG_SAY" then
         local message = ...
         confirmMessage(message, "SAY", select(12, ...))
@@ -241,4 +243,13 @@ events:SetScript("OnEvent", function(self, event, ...)
     self:RegisterEvent("CHAT_MSG_SAY")
     self:RegisterEvent("CHAT_MSG_WHISPER_INFORM")
     self:UnregisterEvent("ADDON_LOADED")
+    local version = C_AddOns.GetAddOnMetadata(addonName, "Version") or "unknown"
+    DEFAULT_CHAT_FRAME:AddMessage("|cff3399ffRPG Phrasebooks:|r |cffffffff" .. version .. "|r")
+    versionCheck = RPG.CreateVersionCheck(version)
+    if versionCheck then
+        for _, eventName in ipairs({ "PLAYER_ENTERING_WORLD", "GROUP_JOINED", "GROUP_LEFT",
+            "GROUP_ROSTER_UPDATE", "PLAYER_GUILD_UPDATE", "CHAT_MSG_ADDON" }) do
+            self:RegisterEvent(eventName)
+        end
+    end
 end)

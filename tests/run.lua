@@ -1,6 +1,7 @@
 local RPG = {}
 assert(loadfile("RPG/Core.lua"))("RPG", RPG)
 assert(loadfile("RPG/Phrases.lua"))("RPG", RPG)
+assert(loadfile("RPG/Version.lua"))("RPG", RPG)
 
 local passed = 0
 local function test(name, run)
@@ -528,6 +529,7 @@ local instanceType = "none"
 IsInInstance = function() return instanceType ~= "none", instanceType end
 local echoOnSend, echoSay, echoWhisper = false, nil, nil
 DEFAULT_CHAT_FRAME = { AddMessage = function(_, message) messages[#messages + 1] = message end }
+C_AddOns = { GetAddOnMetadata = function() return "test-version" end }
 GetTime = function() return now end
 GetServerTime = function() return 1000000 + math.floor(now) end
 UnitGUID = function(unit) if unit == "player" then return "Player-Test" end end

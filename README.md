@@ -35,6 +35,12 @@ AddOns list. After updating an existing installation, use `/reload`. Only the
 5. Copy the scoped command shown in the editor into your macro. Choose **Say**
    or **Whisper** beside that field to select delivery.
 
+On login or `/reload`, RPG prints its installed version privately. It exchanges
+version numbers through hidden guild and group messages and shows one private
+notice when a newer version is reported. Repository installs also log those
+messages for development; release ZIPs keep that comms logging off. See
+[startup and version notices](docs/USER_GUIDE.md#startup-and-version-notices).
+
 The first launch also includes a Global **Shadow Bolt** example at **5%**. To
 invoke it alongside the spell:
 

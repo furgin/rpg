@@ -131,10 +131,12 @@ pwsh -NoProfile -File skills/release-addon/scripts/New-Release.ps1
 
 It reads `RPG/RPG.toc` and creates `dist/RPG-Phrasebooks-<version>.zip` with a single
 `RPG/` root and all source files. Repository tools, skills, tests, `node_modules`,
-artwork outside `RPG/`, and game saved variables stay outside the archive. It checks
-TOC references and verifies every archive entry against the source bytes before
-replacing an existing ZIP for that version. The helper itself does not change
-versions, commit, or tag.
+artwork outside `RPG/`, and game saved variables stay outside the archive. The
+packager sets `RPG.CommsDebug = false` in the ZIP's `RPG/Build.lua`; the development
+source keeps its debug flag enabled. It checks TOC references and verifies every
+archive entry against the expected release bytes, including that flag change,
+before replacing an existing ZIP for that version. All other source bytes are
+preserved. The helper itself does not change versions, commit, or tag.
 
 The JSON result contains `Version`, `ArchivePath`, `SHA256`, `FileCount`, and
 `Files`. Retain it for the tag annotation and final report. For ZIP-only requests,

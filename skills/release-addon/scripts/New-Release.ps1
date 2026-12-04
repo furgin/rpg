@@ -72,6 +72,14 @@ try {
             foreach ($file in $files) {
                 $entryName = 'RPG/' + $file.FullName.Substring($sourcePrefix.Length).Replace('\', '/')
                 $bytes = [IO.File]::ReadAllBytes($file.FullName)
+                if ($entryName -ceq 'RPG/Build.lua') {
+                    $build = [Text.Encoding]::UTF8.GetString($bytes)
+                    $debugFlag = '(?m)^RPG\.CommsDebug = (?:true|false)(?=\r?$)'
+                    if ([regex]::Matches($build, $debugFlag).Count -ne 1) {
+                        throw 'Build.lua must contain exactly one RPG.CommsDebug flag.'
+                    }
+                    $bytes = [Text.Encoding]::UTF8.GetBytes([regex]::Replace($build, $debugFlag, 'RPG.CommsDebug = false'))
+                }
                 $entries[$entryName] = [Convert]::ToBase64String($bytes)
                 $entry = $archive.CreateEntry($entryName, [IO.Compression.CompressionLevel]::Optimal)
                 # Stable timestamps make repeated builds of unchanged source identical.

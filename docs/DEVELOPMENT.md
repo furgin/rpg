@@ -22,6 +22,13 @@ Editor checks cover draft isolation, named condition controls, phrase selection 
 
 Whisper checks cover full recipient addresses independent of display names, invalid or secret identities before rolling, stable recipient capture, channel/text/recipient echo matching, synchronous confirmations, shared cooldowns with say, scoped lookups, renames and moves, missing echoes, history persistence, conditions and chance, location/chat restrictions, and the editor's macro delivery selector.
 
+Version communication checks cover login and group/guild changes, channel routing,
+randomly delayed replies, suppression within each audience, burst coalescing,
+30-second send limits, SemVer precedence, one private notice per session,
+malformed or restricted input, API failures, and development/release logging.
+Packaging checks verify that release ZIPs disable comms debugging without
+changing the development source.
+
 ```text
 npm install
 npm test
@@ -34,6 +41,38 @@ Automated checks cover saved data upgrades, scope isolation across characters, s
 ### Supported client
 
 Targets Forever 1.60.1 (interface 16001). The local client version checked during development was 1.60.1.70862.
+
+### Version communication and development builds
+
+`Version.lua` registers the `RPGVersion` addon-message prefix through
+[Forever's chat API](https://github.com/Gethe/wow-ui-source/blob/forever/Interface/AddOns/Blizzard_APIDocumentationGenerated/ChatInfoDocumentation.lua).
+`Q1|<version>` announces the installed version and requests a newer version;
+`V1|<version>` replies. Only guild and the current party, raid or instance-group
+audiences are used. Replies go to the original audience so other responders can
+cancel theirs. Version checks never send spoken phrasebook text.
+
+Announcements wait 1–2 seconds after a destination becomes available. Replies
+wait 1–4 seconds, extended as needed to keep at least 30 seconds between send
+attempts on each channel. A pending announcement also answers older queries.
+Equal or newer reports cancel queued replies only within the same audience.
+Leaving a group or guild cancels its pending sends. Restricted or rejected sends
+are skipped without automatic retries. Newer reports are collected for five
+seconds before printing one private notice per UI session.
+
+`InChatMessagingLockdown()` pauses sends. The broader
+`AreOutgoingAddonChatMessagesRestricted()` flag is not a send gate: Forever can
+report it as true while guild messaging works, as documented in
+[Campkeeper's Forever findings](https://www.curseforge.com/wow/addons/campkeeper/files/9129067).
+The send API's result determines whether the packet was accepted. Development
+`OUT` logs include the result name and code and mean the packet was queued;
+`IN` logs show packets actually received. Rejected sends also include the result
+code, while Lua API errors are identified separately.
+
+The repository's `Build.lua` enables private comms diagnostics. The install
+helper copies that development configuration into the local client. Release
+packaging changes only `RPG.CommsDebug` to `false` inside the ZIP and verifies the
+resulting bytes while preserving the development source. This flag is separate
+from the saved **Show debug rolls in chat** option. No schema migration is needed.
 
 ### Target identity and conditions
 
@@ -87,7 +126,7 @@ Sources: [Forever's Blizzard chat API definitions](https://github.com/Gethe/wow-
 
 ## In-game verification
 
-1. Open `/rpg`, create a book named **Test** with chance **100**, **Always active** off, and one phrase: **Testing RPG.** Save it. Keep the override off for checks 2-20.
+1. Log in or `/reload` and check the private startup message shows **RPG Phrasebooks:** in blue and the installed TOC version in white. Open `/rpg`, create a book named **Test** with chance **100**, **Always active** off, and one phrase: **Testing RPG.** Save it. Keep the override off for checks 2-20.
 2. Run `/rpg preview "Test"`. Only you should see the preview.
 3. Outside combat, run `/rpg say "Test"` directly in chat.
 4. Make a macro containing only `/rpg say "Test"` and press it. This checks the actual addon-from-macro path.
@@ -116,6 +155,15 @@ For Lua diagnostics, use `/console scriptErrors 1`, then `/reload`. Disable that
 
 For social tags, create a 100% test book using the [guild/recent-ally examples](USER_GUIDE.md#guildmates-and-recent-allies). Check editor Preview, `/rpg preview`, and `/rpg say` against a guildmate, a player listed in Recent Allies, an unfamiliar player, an NPC, and no target. Confirm `[social=guild,recent-group]` accepts either relationship, combined type/reaction tags still apply, and Always active does not bypass social conditions. Copy, move between scopes, and `/reload` to check that tags survive. Check that unavailable Recent Allies data skips its lines while guild and plain lines still work. Verify these API results in the running client; automated mocks cannot establish its data availability.
 
+To verify version communication in game, use several copies that support this
+protocol, with different TOC versions, in a guild or group. Login or `/reload`
+and inspect private `Comms OUT` and `Comms IN` diagnostics for announcements and
+replies. Confirm equal-version copies stay quiet, newer responders cancel after
+hearing an equal or newer reply, group changes discard pending sends, and only
+one update notice appears privately. Test guild and group audiences separately,
+including chat restrictions. For a candidate release ZIP, verify comms debugging
+is off while the startup banner and update notice remain available.
+
 ## Release packaging
 
 Use the repository's [release-addon skill](../skills/release-addon/SKILL.md) to
@@ -138,7 +186,9 @@ pwsh -NoProfile -File skills/release-addon/scripts/New-Release.ps1
 
 The helper reads the version from `RPG/RPG.toc` and creates
 `dist/RPG-Phrasebooks-<version>.zip`. The archive contains only the `RPG/` folder,
-with `RPG.toc` directly inside it. It verifies the archived file paths and bytes
+with `RPG.toc` directly inside it. Comms debugging is disabled in the ZIP's
+`Build.lua`, while the repository source keeps it enabled. All other source
+bytes are preserved. It verifies the archived file paths and release bytes
 and reports the ZIP's SHA-256. Rebuilding replaces the local ZIP for that version;
 this helper does not change versions, commit, tag, or modify the installed add-on.
 Uploading to CurseForge and pushing Git commits or tags are separate steps.

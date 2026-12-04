@@ -6,12 +6,35 @@ This guide covers editing, settings, and everyday use. The
 [agent guide](../PHRASEBOOK_AGENT_GUIDE.md) is the complete reference for generating
 import text; no repository download or code verification is needed to create books.
 
+- [Startup and version notices](#startup-and-version-notices)
 - [Books and scopes](#books-and-scopes)
 - [Editing and saving](#editing-and-saving)
 - [Settings and announcement options](#settings-and-announcement-options)
 - [Import and export](#import-and-export)
 - [Target conditions](#target-conditions)
 - [Macros](#macros)
+
+## Startup and version notices
+
+On login or `/reload`, a private startup message shows **RPG Phrasebooks:** in
+blue and the installed version in white.
+
+RPG announces its version through hidden addon messages to your guild and current
+party, raid, or instance group. It also announces when joining a new group or
+guild. Packets contain the installed version and a message type. Other copies
+with a newer version wait briefly before answering; hearing an equal or newer
+answer cancels a pending reply. Bursts of requests are combined, with at least
+30 seconds between this client's sends on each channel.
+
+If RPG hears a newer version, it collects replies briefly and prints one private
+notice per login or UI reload. Check CurseForge for the reported version. The
+other player must have a build that supports version checks; this is a report
+from another player's installed copy.
+
+Development installations log sent and received announcements and replies, plus
+cancelled or skipped sends, in private chat. Release ZIPs disable these comms
+diagnostics automatically. The **Show debug rolls in chat** option controls
+phrase rolls separately.
 
 ## Books and scopes
 

@@ -2,12 +2,14 @@
 ## Title: RPG Phrasebooks
 ## Notes: Random roleplaying phrases from named phrasebooks.
 ## Author: furgin
-## Version: 1.0.0
+## Version: 1.0.1
 ## SavedVariables: RPGPhrasebooksDB
 ## SavedVariablesPerCharacter: RPGPhrasebooksCharacterDB
 
+Build.lua
 Core.lua
 Phrases.lua
 Editor.lua
+Version.lua
 UI.lua
 RPG.lua

@@ -36,6 +36,39 @@ test("whole-book transfer round trips every setting and all conditions", functio
     equal(assert(RPG.ImportPhrasebook(assert(RPG.ExportPhrasebook("Off", book, true)))).alwaysActive, false)
 end)
 
+test("duplicate names use the first free number in the chosen scope ignoring capitalization", function()
+    RPG.Initialize({ books = {} }, {})
+    for _, name in ipairs({ "Hello", "hello (1)", "Hello (3)" }) do
+        assert(RPG.SaveBook(nil, name, 5, "Existing", 0, "global"))
+    end
+    equal(RPG.UniquePhrasebookName("Hello", "global"), "Hello (2)")
+    assert(RPG.SaveBook(nil, "Hello (2)", 5, "Existing", 0, "global"))
+    equal(RPG.UniquePhrasebookName("Hello", "global"), "Hello (4)")
+    equal(RPG.UniquePhrasebookName("Hello", "character"), "Hello")
+    equal(RPG.UniquePhrasebookName("New name", "global"), "New name")
+    equal(RPG.UniquePhrasebookName("Hello (1)", "global"), "Hello (1) (1)")
+end)
+
+test("numbered names fit the byte limit without splitting Unicode as suffixes grow", function()
+    for _, example in ipairs({
+        { string.rep("A", 64), string.rep("A", 60), string.rep("A", 59) },
+        { string.rep("é", 32), string.rep("é", 30), string.rep("é", 29) },
+        { string.rep("界", 21) .. "x", string.rep("界", 20), string.rep("界", 19) },
+        { string.rep("💫", 16), string.rep("💫", 15), string.rep("💫", 14) },
+    }) do
+        RPG.Initialize({ books = {} }, {})
+        assert(RPG.SaveBook(nil, example[1], 5, "Existing", 0, "global"))
+        equal(RPG.UniquePhrasebookName(example[1], "global"), example[2] .. " (1)")
+        for number = 1, 9 do
+            assert(RPG.SaveBook(nil, example[2] .. " (" .. number .. ")", 5, "Existing", 0, "global"))
+        end
+        local name = RPG.UniquePhrasebookName(example[1], "global")
+        equal(name, example[3] .. " (10)")
+        assert(#name <= 64)
+        assert(RPG.SaveBook(nil, name, 5, "New import", 0, "global"))
+    end
+end)
+
 test("invalid transfers reject unknown versions, malformed metadata and invalid phrases without evaluating text", function()
     local valid = "# RPG Phrasebook 1\nname: Test\nchance: 100\ncooldown: 0\nalways-active: false\n\nHello"
     for _, source in ipairs({

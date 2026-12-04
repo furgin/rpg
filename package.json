@@ -1,10 +1,10 @@
 {
   "name": "rpg-phrasebooks",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
     "test": "node tests/syntax.cjs && fengari tests/run.lua && fengari tests/editor.lua && fengari tests/ui.lua",
-    "test:release": "pwsh -NoProfile -File tests/release.ps1"
+    "test:release": "pwsh -NoProfile -File tests/release.ps1 && pwsh -NoProfile -File tests/curseforge.ps1"
   },
   "devDependencies": {
     "fengari-node-cli": "0.1.0",

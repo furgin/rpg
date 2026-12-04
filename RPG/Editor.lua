@@ -63,6 +63,23 @@ function RPG.ExportPhrasebook(name, book, includeSettings)
         "cooldown: " .. valid.cooldownSeconds, "always-active: " .. tostring(valid.alwaysActive), "", text }, "\n")
 end
 
+function RPG.UniquePhrasebookName(name, scope)
+    local candidate, number = name, 0
+    while RPG.FindBook(candidate, scope) do
+        number = number + 1
+        local suffix = " (" .. number .. ")"
+        local length = math.min(#name, 64 - #suffix)
+        -- Leave room for the suffix without splitting a UTF-8 character.
+        while length > 0 do
+            local nextByte = name:byte(length + 1)
+            if not nextByte or nextByte < 128 or nextByte >= 192 then break end
+            length = length - 1
+        end
+        candidate = trim(name:sub(1, length)) .. suffix
+    end
+    return candidate
+end
+
 function RPG.ImportPhrasebook(text)
     if type(text) ~= "string" then return nil, "Paste phrasebook text first." end
     text = text:gsub("^\239\187\191", ""):gsub("\r\n", "\n"):gsub("\r", "\n")

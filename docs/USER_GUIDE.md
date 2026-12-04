@@ -64,7 +64,8 @@ tag syntax is for imported text.
 **Apply** updates the draft; **Cancel** discards changes in that dialog. Escape
 closes an open choice menu first, then cancels the phrase dialog. **Book settings**
 uses the same Apply/Cancel pattern for the name, chance, cooldown, and Always
-active flag. **Delete book** is there too and asks for confirmation.
+active flag. To remove the selected saved book, click **Delete phrasebook**
+below the book controls and confirm. It is disabled for an unsaved new book.
 
 Click **Save** in the main editor to keep the complete book. **Preview** uses
 the current draft and prints one matching phrase privately, ignoring chance
@@ -72,7 +73,7 @@ and cooldowns. If nothing qualifies, it explains why instead of sending chat.
 
 Closing and reopening the editor retains applied draft edits for the session
 and cancels open dialogs. Selecting another book, switching tabs, or moving a
-book asks before discarding unsaved edits. Unsaved drafts do not survive
+book or importing a new one asks before discarding unsaved edits. Unsaved drafts do not survive
 `/reload`. WoW writes saved books to disk on logout or `/reload`.
 
 ## Settings and announcement options
@@ -131,31 +132,33 @@ and their settings.
 
 ## Import and export
 
-Choose the intended scope and **New phrasebook** before importing a separate
-book. To update or extend an existing book, select that book instead.
+Choose the intended scope before importing. Import always creates a new
+phrasebook, even when an existing book is selected. Existing saved books remain
+unchanged.
 
 1. Open **Import** and paste plain text, with no surrounding Markdown fences,
-   bullets, or explanations. Both whole-book transfers and phrases-only lists
-   are accepted; see the [complete format](../PHRASEBOOK_AGENT_GUIDE.md#whole-book-transfer-format).
-2. Click **Review import**. Errors identify the input line and leave the draft
-   and saved book unchanged. A valid review shows the phrase count and whether
-   entries will be replaced or appended. Editing the paste invalidates its review.
-3. Leave **Append to current phrases** off to replace the draft's phrase list.
-   Enable it to add entries at the end, preserving their order, duplicates, and
-   current book settings.
-4. For a whole book, enable **Use imported name and settings** to take its name,
-   chance, cooldown, and Always active flag. Disable it to take only the phrases.
-   Append always preserves current settings.
-5. Click **Import to draft**, then **Save** in the main editor. Imported tags
-   populate the condition selectors. A name collision asks you to choose another
-   name without replacing another book.
+   bullets, or explanations. Use the whole-book format, including its header,
+   name, and settings; see the [complete format](../PHRASEBOOK_AGENT_GUIDE.md#whole-book-transfer-format).
+2. Click **Import**. The add-on parses the text and reads the name, chance,
+   cooldown, and Always active setting directly from it. If parsing fails, the
+   dialog shows an error and leaves the current draft and saved books unchanged.
+   Invalid phrases identify their input line; correct the text and try again.
+3. A duplicate name in the chosen scope receives the first available numbered
+   suffix: **Hello**, **Hello (1)**, **Hello (2)**, and so on. Matching ignores
+   capitalization. Long names are shortened as needed to keep the suffix within
+   the 64-byte limit, preserving complete Unicode characters.
+4. A successful import creates and saves the new book immediately, then selects
+   it in the editor. Its macro command is ready to copy. Imported tags populate
+   the condition selectors. Later edits use the usual **Apply** and **Save** flow.
 
 Closing the import dialog without applying leaves the draft unchanged. Importing
-settings into a selected book updates or renames that book when you save it.
+asks before discarding unsaved edits to the previous draft. Cancelling that
+confirmation keeps the previous draft and the import dialog open.
 
 **Export** opens a copy field containing the entire draft, including unsaved edits,
-selected for **Ctrl+C**. **Phrases only** copies the tagged list; **Whole book**
-also includes its four settings. Editing the copy field does not edit the book,
+selected for **Ctrl+C**. **Phrases only** copies the tagged list for external
+editing; use **Whole book**, which includes its four settings, to import again.
+Editing the copy field does not edit the book,
 and the add-on does not access the clipboard directly. Transfers omit scope,
 delivery choice, account settings, and cooldown or chat history.
 

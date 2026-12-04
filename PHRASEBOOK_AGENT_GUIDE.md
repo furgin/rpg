@@ -9,7 +9,7 @@ agent, model, tool, or access to this repository.
 For phrasebook generation, use this document as the complete format
 specification. Do not download or clone the repository, inspect add-on code,
 install dependencies, or run code or tests to verify the format. Check the
-generated text against this guide. The user can use **Review import** in game
+generated text against this guide. The user can use **Import** in game
 to confirm that the text is accepted.
 
 ## User prompt
@@ -45,8 +45,11 @@ The deliverable is an importable text file or text payload.
    supported conditions and placeholder. Match the requested count; otherwise
    create 30 distinct phrases. Do not pad the count with superficial rewrites.
 5. **Build and validate the transfer.** Default to the whole-book format below.
-   Use a phrases-only list if the user asks to append phrases or preserve an
-   existing book's settings. Check the validation list before delivering.
+   Use a phrases-only list only when explicitly requested for copying or external
+   editing; importing requires the whole-book format with its name and settings.
+   Import always creates a new book; to revise or extend an existing book,
+   generate a complete revised book from its supplied export. Check the
+   validation list before delivering.
 6. **Deliver clean import text.** Follow the output contract below. If separate
    notes are possible, briefly give the sources used, material assumptions, and
    relevant import or macro instructions. Keep all of these out of the payload.
@@ -83,7 +86,7 @@ The following is a complete, deliberately short example, not the default count:
 
 ```text
 # RPG Phrasebook 1
-name: Ashen Vows - Shadow Bolt
+name: Shadow Bolt
 chance: 5
 cooldown: 30
 always-active: false
@@ -99,7 +102,7 @@ I offer no gentle warning.
 | Field | Required value and behavior |
 | --- | --- |
 | Header | Exactly `# RPG Phrasebook 1`. This is the transfer format version, not the add-on version. |
-| `name` | A descriptive name of 1–64 UTF-8 bytes after trimming. No double quotes, pipes (`\|`), or control characters. Write the value without surrounding quotes. |
+| `name` | Use just the action or trigger, such as `Shadow Bolt` or `Greetings`, without a character name or other prefix. The name must be 1–64 UTF-8 bytes after trimming. No double quotes, pipes (`\|`), or control characters. Write the value without surrounding quotes. |
 | `chance` | A number from 0 to 100, in percent. Use a decimal point if needed, with no `%` suffix. `0` disables ordinary rolls; `100` passes the chance check. |
 | `cooldown` | Seconds from 0 to 86400; decimals are allowed. `0` disables this book's own cooldown. |
 | `always-active` | Exactly `true` or `false`. Default to `false`. When `true`, bypasses chance and both book and shared cooldown waits. |
@@ -237,7 +240,7 @@ fetch source code, install tools, or execute a validator:
    wrappers, or additional settings.
 
 These checks are sufficient for generation. Leave acceptance testing to the
-user's in-game **Review import** step; do not claim that you tested the import
+user's in-game **Import** step; do not claim that you tested the import
 in the add-on.
 
 ## Import and invocation guidance
@@ -246,14 +249,16 @@ Provide these steps outside the payload when the response format permits:
 
 1. Open `/rpg` and select **Character** for this character's book, or **Global**
    to share it across characters on the account and installation.
-2. Choose **New phrasebook** and apply its initial settings to create a new draft.
-   Open **Import**, paste the payload, and click **Review import**.
-3. For a new whole book, leave **Append to current phrases** off and enable
-   **Use imported name and settings**. Click **Import to draft**, then **Save**
-   in the main editor. To add phrases to an existing book, select that book and
-   enable **Append to current phrases**; append preserves its current settings.
-   Importing without append replaces the draft's phrase list. A new book name
-   must be unique within the selected scope, ignoring capitalization.
+2. Open **Import**, paste the whole-book payload, and click **Import**. The name
+   and settings come from the text. Invalid input shows an error and leaves the
+   current draft and saved books unchanged. Correct the text and try again.
+3. Import always creates a new phrasebook. Duplicate names in the selected scope
+   receive the first available numbered suffix, such as **Greetings (1)** or
+   **Greetings (2)**, ignoring capitalization. Long names are shortened without
+   splitting Unicode characters to fit the suffix within 64 bytes. A successful
+   import saves the new book immediately and selects it in the main editor.
+   Later changes in **Book settings** need **Apply** and **Save** as usual.
+   Confirm before leaving any unsaved changes in the previous draft.
 4. Target something appropriate and use **Preview** to check lines privately.
    Preview obeys conditions but ignores chance and cooldowns. Try several target
    contexts; previewing one random line does not exercise the whole book.
@@ -266,7 +271,7 @@ A spell macro for the example Character book is:
 ```text
 #showtooltip Shadow Bolt
 /cast Shadow Bolt
-/rpg say character "Ashen Vows - Shadow Bolt"
+/rpg say character "Shadow Bolt"
 ```
 
 For a greeting, a macro can simply invoke `/rpg say character "Greetings"`, using

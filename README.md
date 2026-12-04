@@ -29,7 +29,7 @@ AddOns list. After updating an existing installation, use `/reload`. Only the
    character only.
 2. Click **New phrasebook**, enter a name and chance from 0 to 100, then **Apply**.
 3. Choose **Add phrase**, enter a line, select any conditions, and click **Apply**.
-   Repeat to add more lines, or use **Import** for a generated book.
+   Repeat to add more lines. For a generated book, use the import steps below.
 4. Click **Save**, then **Preview** to try a matching phrase privately. Preview
    ignores chance and cooldowns and sends nothing to other players.
 5. Copy the scoped command shown in the editor into your macro. Choose **Say**
@@ -65,16 +65,18 @@ code, installing dependencies, or running verification code or tests.**
 
 To import the result:
 
-1. Select the intended scope, choose **New phrasebook**, and apply its initial
-   settings to create a draft.
-2. Open **Import**, paste the generated text, and click **Review import**. Copy
+1. Select the intended scope and open **Import**. Paste the generated text. Copy
    only the import text, excluding any Markdown fences or explanation.
-3. For a whole book, leave **Append to current phrases** off and enable
-   **Use imported name and settings**. Click **Import to draft**, then **Save**.
+2. Click **Import**. The name and settings come from the text. Invalid input
+   shows an error; duplicate names receive a number such as **Hello (1)**.
+3. The new book is saved immediately and selected in the editor. You can preview
+   it or copy its macro command straight away.
 
-For an existing book, append adds phrases while keeping its settings; importing
-without append replaces its draft phrase list. **Export** copies either phrases
-or the whole book, including unsaved draft edits, for sharing or further editing.
+Import always creates a new phrasebook and leaves existing saved books unchanged.
+Imports require the whole-book format, including its name and settings.
+**Delete phrasebook**
+removes the selected saved book after confirmation. **Export** copies either
+phrases or the whole book, including unsaved draft edits, for sharing or further editing.
 See the [user guide](docs/USER_GUIDE.md#import-and-export) for details.
 
 ## Essential settings
@@ -119,7 +121,8 @@ Click **Save** to keep book edits; WoW writes them to disk on logout or `/reload
 - **Whisper is skipped:** select a player with a readable full name and identity.
   NPCs and missing targets cannot receive these whispers; there is no public-chat
   fallback.
-- **Import fails:** **Review import** identifies the input line. Check the
+- **Import fails:** the import dialog shows the error and identifies the input
+  line for invalid phrases. Check the
   [format guide](PHRASEBOOK_AGENT_GUIDE.md); invalid input leaves your draft and
   saved book unchanged.
 

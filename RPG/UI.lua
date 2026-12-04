@@ -364,7 +364,7 @@ local function createUI()
     end
     button(frame, "Add phrase", 760, -124, 120, function() openPhrase(nil) end)
 
-    local deleteButton, moveButton, loadBook, refreshBooks
+    local deleteButton, deleteBookButton, moveButton, loadBook, refreshBooks
     local bookDialog = dialog("Book settings", 480, 320)
     frame.bookDialog = bookDialog
     local bookPanel = bookDialog.panel
@@ -442,6 +442,7 @@ local function createUI()
         frame.settings = { name = name or "", chance = book and book.chance or 5, cooldownSeconds = book and book.cooldownSeconds or 0, alwaysActive = book and book.alwaysActive == true or false }
         refreshMacro()
         moveButton:SetEnabled(name ~= nil)
+        deleteBookButton:SetEnabled(name ~= nil)
         moveButton:SetText(frame.scope == "global" and "Move to Character" or "Move to Global")
         phraseScroll:SetVerticalScroll(0)
         selectPhrase(#frame.phrases > 0 and 1 or nil)
@@ -497,14 +498,16 @@ local function createUI()
         if not book then status:SetText(bookError); return end
         status:SetText(RPG.PreviewBook(book) and "Preview printed privately in chat." or "No preview available; check your target and private chat.")
     end)
-    deleteButton = button(bookPanel, "Delete book", 24, -280, 120, function()
+    local function deleteSelectedBook()
         local name, scope = frame.selected, frame.scope
         if not name then return end
         bookDialog:Hide()
         confirm('Delete ' .. RPG.ScopeLabel(scope) .. ' phrasebook "' .. name .. '" and its phrases?', function()
             RPG.DeleteBook(name, scope); refreshBooks(); loadBook(RPG.BookNames(frame.scope)[1])
         end)
-    end)
+    end
+    deleteButton = button(bookPanel, "Delete book", 24, -280, 120, deleteSelectedBook)
+    deleteBookButton = button(frame, "Delete phrasebook", 20, -614, 190, deleteSelectedBook)
     moveButton = button(frame, "Move to Character", 20, -578, 190, function()
         local name, scope = frame.selected, frame.scope
         if not name then return end
@@ -522,48 +525,25 @@ local function createUI()
 
     local transferHelp = label(panel, "", 24, -48, 710, 40, "GameFontHighlight")
     local transferInput, transferScroll = textArea(panel, 24, -132, 710, 270)
-    local transferStatus = label(panel, "", 24, -418, 710, 62, "GameFontHighlight")
-    local review, exportText
-    local applyButton, wholeButton, phrasesButton, selectButton
-    local includeSettings, appendToggle
-    local function updateReview()
-        if not review then return end
-        local append = appendToggle:GetChecked()
-        includeSettings:SetEnabled(review.name ~= nil and not append)
-        if append then includeSettings:SetChecked(false) end
-        local action = append and ("Append " .. #review.phrases .. " phrases to " .. #frame.phrases .. " current phrases.")
-            or ("Replace the current phrase list with " .. #review.phrases .. " imported phrases.")
-        if review.name and includeSettings:GetChecked() then
-            action = action .. "\nBook: " .. displayText(review.name) .. "; chance " .. review.chance .. "%; cooldown " .. review.cooldownSeconds .. "s; always active " .. tostring(review.alwaysActive) .. "."
+    local transferStatus = label(panel, "", 24, -418, 710, 86, "GameFontHighlight")
+    local exportText
+    local importButton, wholeButton, phrasesButton, selectButton
+    importButton = button(panel, "Import", 24, -520, 140, function()
+        local imported, err = RPG.ImportPhrasebook(transferInput:GetText())
+        if imported and not imported.name then
+            imported, err = nil, "Import requires a whole book with a name. Use a Whole book export, including its header and settings."
         end
-        transferStatus:SetText(action .. "\nImport changes the draft. Click Save in the main editor to keep it.")
-    end
-    appendToggle = check(panel, "Append to current phrases", 24, -482, updateReview)
-    includeSettings = check(panel, "Use imported name and settings", 350, -482, updateReview)
-    local reviewButton = button(panel, "Review import", 24, -520, 140, function()
-        local result, err = RPG.ImportPhrasebook(transferInput:GetText())
-        review = result
-        applyButton:SetEnabled(result ~= nil)
-        if not result then transferStatus:SetText(err); includeSettings:SetEnabled(false); return end
-        includeSettings:SetChecked(result.name ~= nil and not appendToggle:GetChecked())
-        updateReview()
-    end)
-    applyButton = button(panel, "Import to draft", 180, -520, 140, function()
-        if not review then return end
-        local append = appendToggle:GetChecked()
-        local first = append and (#frame.phrases + 1) or 1
-        local phrases = append and RPG.CopyPhrases(frame.phrases) or {}
-        for _, phrase in ipairs(RPG.CopyPhrases(review.phrases)) do phrases[#phrases + 1] = phrase end
-        frame.loading = true
-        if review.name and includeSettings:GetChecked() and not append then
-            frame.settings = { name = review.name, chance = review.chance,
-                cooldownSeconds = review.cooldownSeconds, alwaysActive = review.alwaysActive }
-        end
-        frame.phrases, frame.loading = phrases, false
-        selectPhrase(first)
-        transfer:Hide()
-        dirty()
-        status:SetText("Imported " .. #review.phrases .. " phrases into the draft. Click Save to keep them.")
+        if not imported then transferStatus:SetText("Import failed: " .. err); return end
+        local text, phraseError = RPG.FormatPhrases(imported.phrases)
+        if not text then transferStatus:SetText("Import failed: " .. phraseError); return end
+        discardThen(function()
+            local name = RPG.UniquePhrasebookName(imported.name, frame.scope)
+            local saved, saveError = RPG.SaveBook(nil, name, imported.chance, text,
+                imported.cooldownSeconds, frame.scope, imported.alwaysActive)
+            if not saved then transferStatus:SetText("Import failed: " .. saveError); return end
+            refreshBooks(); loadBook(saved)
+            status:SetText('Imported and saved "' .. displayText(saved) .. '".')
+        end)
     end)
     local function showExport(include)
         local book = { phrases = frame.phrases, chance = frame.settings.chance, cooldownSeconds = frame.settings.cooldownSeconds, alwaysActive = frame.settings.alwaysActive }
@@ -586,34 +566,26 @@ local function createUI()
         transferScroll:UpdateScrollChildRect()
         if not user then return end
         if transfer.mode == "export" then self:SetText(exportText or ""); self:HighlightText(); return end
-        review = nil
-        applyButton:SetEnabled(false)
-        includeSettings:SetChecked(false)
-        includeSettings:SetEnabled(false)
-        transferStatus:SetText("Click Review import to validate this paste before changing the draft.")
+        transferStatus:SetText("Click Import to save a new phrasebook. Duplicate names receive a numbered suffix.")
     end)
     transfer:SetScript("OnHide", function() transferInput:ClearFocus() end)
     transfer:Hide()
     frame.transfer = transfer
-    transfer.textInput, transfer.status, transfer.appendToggle, transfer.includeSettings = transferInput, transferStatus, appendToggle, includeSettings
-    transfer.applyButton = applyButton
+    transfer.textInput, transfer.status = transferInput, transferStatus
+    transfer.importButton = importButton
     local function openTransfer(mode)
-        transfer.mode, review = mode, nil
+        transfer.mode = mode
         local importing = mode == "import"
-        for _, control in ipairs({ reviewButton, applyButton, appendToggle, includeSettings }) do control:SetShown(importing) end
+        importButton:SetShown(importing)
         for _, control in ipairs({ wholeButton, phrasesButton, selectButton }) do control:SetShown(not importing) end
         transferTitle:SetText(importing and "Import phrasebook" or "Export phrasebook")
-        transferHelp:SetText(importing and "Paste one phrase per line, with optional condition tags, or paste a whole-book export. Review it before importing into your draft."
-            or "Copy this text to share or edit outside WoW. Import accepts the same format. Use Phrases only for the simple tagged list.")
+        transferHelp:SetText(importing and ("Import creates and saves a new " .. RPG.ScopeLabel(frame.scope) .. " phrasebook using the name and settings in the text. Paste a whole-book export, then click Import.")
+            or "Copy this text to share or edit outside WoW. Choose Whole book to import again, or Phrases only for an external tagged list.")
         showDialog(transfer)
         if importing then
             transferInput:SetText("")
             transferScroll:SetVerticalScroll(0)
-            appendToggle:SetChecked(false)
-            includeSettings:SetChecked(false)
-            includeSettings:SetEnabled(false)
-            applyButton:SetEnabled(false)
-            transferStatus:SetText("Paste text, then click Review import. Saved books stay untouched until Save.")
+            transferStatus:SetText("Click Import to save a new phrasebook. Duplicate names receive a numbered suffix.")
             transferInput:SetFocus()
         else showExport(true) end
     end

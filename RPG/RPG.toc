@@ -2,7 +2,7 @@
 ## Title: RPG Phrasebooks
 ## Notes: Random roleplaying phrases from named phrasebooks.
 ## Author: furgin
-## Version: 0.1.0
+## Version: 1.0.0
 ## SavedVariables: RPGPhrasebooksDB
 ## SavedVariablesPerCharacter: RPGPhrasebooksCharacterDB
 

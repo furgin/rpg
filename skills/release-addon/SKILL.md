@@ -1,6 +1,6 @@
 ---
 name: release-addon
-description: Release RPG Phrasebooks by selecting a SemVer version, writing a changelog message, updating version metadata, building the CurseForge ZIP, and creating a local annotated Git version tag. Use for release requests with or without an explicit version, ZIP-only packaging, or changelog messages for existing tagged releases.
+description: Prepare and tag RPG Phrasebooks releases, build CurseForge ZIPs, write release changelogs, and upload prepared releases to CurseForge when requested.
 ---
 
 # Release RPG Phrasebooks
@@ -9,6 +9,9 @@ Complete a release locally: choose its version, draft its changelog message,
 commit the intended release, build the CurseForge artifact, and create an
 annotated `v<version>` Git tag.
 Uploading to CurseForge and pushing commits or tags require a separate request.
+For a requested upload, follow [Upload to CurseForge](references/curseforge-upload.md).
+An ordinary release request still finishes locally. Adding upload support or
+configuring credentials does not itself request a release or upload.
 Use the repository's `RPG/` source, not the installed game copy.
 
 For an explicit ZIP-only or rebuild request, use Build ZIP without bumping,

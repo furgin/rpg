@@ -16,3 +16,10 @@ Check `skills/*/SKILL.md` for relevant workflows when working in this repository
 
 The add-on source is `RPG/`. Only that directory belongs in the game's
 `Interface/AddOns/RPG` directory; development tools and skills stay in this repo.
+
+For generating importable phrasebooks from character details and optional source
+material, follow [PHRASEBOOK_AGENT_GUIDE.md](PHRASEBOOK_AGENT_GUIDE.md).
+
+The [README](README.md) covers getting started. Detailed usage is in
+[docs/USER_GUIDE.md](docs/USER_GUIDE.md); implementation notes, in-game checks,
+and contributor workflows are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

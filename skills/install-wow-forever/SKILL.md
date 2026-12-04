@@ -66,4 +66,4 @@ the destination and the error; do not retry through another shell or copy tool.
 After a first installation, tell the user to restart WoW and enable **RPG
 Phrasebooks** in the AddOns list. After an update, use `/reload`. The UI opens with
 `/rpg`. Hash verification confirms deployment; in-game behavior still requires
-the checks in the repository's `README.md`.
+the [in-game checks](../../docs/DEVELOPMENT.md#in-game-verification).

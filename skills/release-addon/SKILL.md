@@ -41,7 +41,7 @@ and tagging; do not silently treat it as ZIP-only packaging.
 
    ```powershell
    git log <last-tag>..HEAD --oneline
-   git diff <last-tag> -- RPG/ tests/ README.md package.json package-lock.json
+   git diff <last-tag> -- RPG/ tests/ README.md docs/ PHRASEBOOK_AGENT_GUIDE.md package.json package-lock.json
    ```
 
    Choose the highest applicable bump:

@@ -1,0 +1,294 @@
+# RPG Phrasebooks user guide
+
+[Getting started](../README.md) · [Phrasebook instructions for agents](../PHRASEBOOK_AGENT_GUIDE.md)
+
+This guide covers editing, settings, and everyday use. The
+[agent guide](../PHRASEBOOK_AGENT_GUIDE.md) is the complete reference for generating
+import text; no repository download or code verification is needed to create books.
+
+- [Books and scopes](#books-and-scopes)
+- [Editing and saving](#editing-and-saving)
+- [Settings and announcement options](#settings-and-announcement-options)
+- [Import and export](#import-and-export)
+- [Target conditions](#target-conditions)
+- [Macros](#macros)
+
+## Books and scopes
+
+The first launch creates a **Global** book named **Shadow Bolt**, with a **5%**
+chance and the phrases **Burn!**, **Die!**, and **Begone!**. Existing phrasebooks
+remain in Global when upgrading.
+
+Choose **Global** to share books across characters on the same account and
+installation, or **Character** to save them only for the character you are
+playing. Names must be unique within each tab, ignoring capitalization. Book
+names can contain up to 64 UTF-8 bytes.
+
+An unqualified command such as `/rpg say "Greetings"` uses the Character book
+first, then Global if no Character book has that name. A chance miss, cooldown,
+or unmatched target on the Character book does not fall back to Global. To
+choose explicitly, quote the name and include the scope:
+
+```text
+/rpg say global "Shadow Bolt"
+/rpg say character "Greetings"
+```
+
+Explicit scopes also work with `whisper` and `preview`. The editor's copyable
+command includes its selected scope. Choose **Say** or **Whisper** beside that
+field to change delivery for the editor session; this choice is separate from
+the saved book and its transfer format.
+
+Use **Move to Character** or **Move to Global** to move a saved book with its
+phrases, settings, and cooldown history on the current character. A duplicate
+name in the destination prevents the move. Update macros after renaming a book
+or moving one whose command specifies a scope.
+
+## Editing and saving
+
+Choose **New phrasebook**, enter its name and chance, and click **Apply**. Use
+**Add phrase** to enter spoken text, or click an existing row to edit it. Each
+row shows its text and conditions; hover to read the full contents. Existing
+phrases have **Delete phrase** inside their editor.
+
+The phrase dialog has three condition selectors: **Creature type**, **Attitude**,
+and **Relationship**. Check the values you want and click **Done**, or choose
+**Any** to remove that group's restriction. Their matching rules are described
+under [target conditions](#target-conditions).
+
+**Insert target name** inserts `{target}` at the cursor. The byte count helps
+keep spoken text within 255 UTF-8 bytes. This field accepts literal text: typing
+`[social=guild]` does not create a condition. Use the selectors for conditions;
+tag syntax is for imported text.
+
+**Apply** updates the draft; **Cancel** discards changes in that dialog. Escape
+closes an open choice menu first, then cancels the phrase dialog. **Book settings**
+uses the same Apply/Cancel pattern for the name, chance, cooldown, and Always
+active flag. **Delete book** is there too and asks for confirmation.
+
+Click **Save** in the main editor to keep the complete book. **Preview** uses
+the current draft and prints one matching phrase privately, ignoring chance
+and cooldowns. If nothing qualifies, it explains why instead of sending chat.
+
+Closing and reopening the editor retains applied draft edits for the session
+and cancels open dialogs. Selecting another book, switching tabs, or moving a
+book asks before discarding unsaved edits. Unsaved drafts do not survive
+`/reload`. WoW writes saved books to disk on logout or `/reload`.
+
+## Settings and announcement options
+
+### Chance and cooldowns
+
+A book's chance accepts 0–100, including decimals. Each eligible invocation gets
+an independent chance check: 5% does not guarantee one message every twenty
+presses. A passing check selects uniformly among usable entries. Duplicate
+entries each have their own place in that selection.
+
+**Book cooldown** limits the selected book. **Shared cooldown** in **Options**
+limits ordinary books across both scopes. Both default to 0 (off), accept
+decimal seconds, and allow values up to 86400 seconds. For example, a shared
+cooldown of 10 seconds and a Shadow Bolt cooldown of 30 seconds allow another
+ordinary book after 10 seconds while Shadow Bolt waits 30 seconds.
+
+Say and whisper share these limits. Chance misses, target mismatches, and
+previews do not start a cooldown. A send attempt accepted by the chat API reserves
+the cooldown even if no delivery confirmation arrives. Cooldowns survive reloads
+and can still be active after editing, renaming, or moving a book. Their history
+is separate for each character; the shared cooldown setting is account-wide.
+See [cooldown accounting](DEVELOPMENT.md#cooldown-accounting) for implementation
+and confirmation details.
+
+### Always active
+
+Enable **Always active** in **Book settings**, click **Apply**, then **Save** to
+bypass chance and both cooldown waits, even with chance set to 0. The disabled
+chance and book cooldown fields retain their values for when you turn it off.
+
+Target conditions, readable-name requirements, location suppression, and WoW
+chat restrictions still apply. Always active sends restart the shared cooldown
+for ordinary books and record book timing. Turning the flag off restores the
+usual checks using that history. The flag does not invoke the book automatically.
+
+### Location suppression and debugging
+
+These account-wide options apply immediately and persist across reloads:
+
+| Option | Effect |
+| --- | --- |
+| **Disable announcements in battlegrounds and arenas** | Silences books throughout those instances, including preparation; outdoor PvP and duels are unaffected. |
+| **Disable announcements in dungeon instances** | Silences books inside dungeons; raids and outdoor groups are unaffected. |
+| **Show debug rolls in chat (only you)** | Reports chance results and reasons for skipping an announcement privately. |
+
+Both suppression options apply to Always active books and leave spell casts,
+editing, and private previews available. Skipped announcements are not queued
+for later. All three options default to off.
+
+Debug **PASS** means the chance check passed, not that chat was delivered.
+**ALWAYS ACTIVE** indicates that chance was bypassed. A 0% ordinary book, active
+cooldown, or suppressed location skips the roll. Use `/rpg status` to inspect
+remaining waits and the last confirmed message; `/rpg list` shows saved books
+and their settings.
+
+## Import and export
+
+Choose the intended scope and **New phrasebook** before importing a separate
+book. To update or extend an existing book, select that book instead.
+
+1. Open **Import** and paste plain text, with no surrounding Markdown fences,
+   bullets, or explanations. Both whole-book transfers and phrases-only lists
+   are accepted; see the [complete format](../PHRASEBOOK_AGENT_GUIDE.md#whole-book-transfer-format).
+2. Click **Review import**. Errors identify the input line and leave the draft
+   and saved book unchanged. A valid review shows the phrase count and whether
+   entries will be replaced or appended. Editing the paste invalidates its review.
+3. Leave **Append to current phrases** off to replace the draft's phrase list.
+   Enable it to add entries at the end, preserving their order, duplicates, and
+   current book settings.
+4. For a whole book, enable **Use imported name and settings** to take its name,
+   chance, cooldown, and Always active flag. Disable it to take only the phrases.
+   Append always preserves current settings.
+5. Click **Import to draft**, then **Save** in the main editor. Imported tags
+   populate the condition selectors. A name collision asks you to choose another
+   name without replacing another book.
+
+Closing the import dialog without applying leaves the draft unchanged. Importing
+settings into a selected book updates or renames that book when you save it.
+
+**Export** opens a copy field containing the entire draft, including unsaved edits,
+selected for **Ctrl+C**. **Phrases only** copies the tagged list; **Whole book**
+also includes its four settings. Editing the copy field does not edit the book,
+and the add-on does not access the clipboard directly. Transfers omit scope,
+delivery choice, account settings, and cooldown or chat history.
+
+For agent-generated books, share the [agent guide](../PHRASEBOOK_AGENT_GUIDE.md)
+and your character description and intended trigger. You can also provide an
+export when asking an agent to revise or extend an existing book.
+
+## Target conditions
+
+Conditions use the **current selected target**. Several values in one group
+mean **OR**; different restricted groups mean **AND**. For imports, commas list
+alternatives within a tag, and each tag may appear only once per line. Tags are
+metadata and are never spoken.
+
+General lines and matching conditional lines share the same random pool; more
+specific lines have no priority. Missing or restricted target data cannot satisfy
+the corresponding condition. If nothing is usable, RPG stays silent. These rules
+apply to previews and Always active books as well as ordinary announcements.
+
+The [agent guide](../PHRASEBOOK_AGENT_GUIDE.md#phrase-syntax) lists every accepted
+tag value and the escaping rules for literal leading brackets and backslashes.
+
+### Creature types
+
+Use **Creature type** or `[target=...]` to restrict a phrase to the type WoW
+reports. This is not a race, class, or pet family. `not-specified` is a reported
+creature type, not the absence of a target.
+
+```text
+Burn!
+Your suffering has only begun.
+[target=undead] Back to the grave!
+[target=demon] Your own fire won't save you!
+[target=undead,demon] I've dealt with your kind before.
+```
+
+With no target, only the two unrestricted lines above can qualify. Repeating a
+type within one tag does not increase the phrase's selection odds.
+
+### Friendly, hostile, and neutral targets
+
+Use **Attitude** or `[reaction=...]` for the target's attitude toward your
+character. Neutral, attackable creatures remain neutral. Add `neutral` explicitly
+if those targets should qualify too.
+
+```text
+[reaction=friendly] Earthmother watch over you, {target}.
+[target=humanoid] [reaction=friendly] Well met, {target}!
+[target=undead] [reaction=friendly] May your spirit find peace, {target}.
+[target=beast] [reaction=friendly,neutral] Easy there, {target}.
+[reaction=neutral] Peace, {target}. I mean you no harm.
+[reaction=hostile] Keep your distance, {target}!
+```
+
+All these lines require reaction data and a readable name, so none qualify
+without a target. Attitude changes take effect on the next use.
+
+### Guildmates and recent allies
+
+Use **Relationship** or `[social=...]` for players in your guild or recognized
+by the client's Recent Allies data:
+
+```text
+[social=guild] Good to see you, guildmate!
+[social=recent-group] Together again, {target}!
+[social=guild,recent-group] Always good to see a familiar face, {target}.
+[target=humanoid] [reaction=friendly] [social=guild] Well met, {target}!
+```
+
+Recent Allies must be supported, enabled, and loaded; this condition does not
+mean every current group member. Guild matching works independently when recent
+data is unavailable. NPCs and pets do not match either relationship. A player
+matching both gives each eligible phrase only one place in the selection pool.
+
+### Target names
+
+Use the exact, case-sensitive `{target}` placeholder to insert the selected
+target's readable name:
+
+```text
+Charge!
+{target}, face me!
+Thundersteak is coming for you, {target}!
+[target=undead] Back to the grave, {target}!
+[target=demon] Your horns don't impress me, {target}!
+```
+
+RPG normally uses a player's first name. Titles or articles such as **Sir**,
+**The**, and **Mr** include the surname when available, so **Mr Corpse** stays
+`Mr Corpse`. Complete NPC names stay intact. Every placeholder in one line uses
+the same name.
+
+Lines needing a name are excluded when none is readable. Expanded text must
+also fit within 255 UTF-8 bytes; overlong lines are skipped, never truncated.
+Leave room for names and keep a name-free fallback when the book should work
+without a target. Only `Charge!` in this example qualifies without one. Saved
+and exported text retains the templates; preview and chat show the expanded text.
+
+## Macros
+
+The [README quick start](../README.md#quick-start) has a basic spell macro.
+RPG invokes the book on the macro press, regardless of whether the spell starts,
+succeeds, or finishes. Phrase text is never executed as commands.
+
+To exclude missing, dead, or non-attackable targets before casting and invoking:
+
+```text
+#showtooltip Shadow Bolt
+/stopmacro [noexists][dead][noharm]
+/cast Shadow Bolt
+/rpg say global "Shadow Bolt"
+```
+
+These checks do not prove that the cast worked; range, line of sight, mana,
+cooldowns, and interruptions still matter. Conditions and `{target}` use the
+selected target even if a spell macro casts at a mouseover, focus, or the player.
+
+The PvP suppression option works with existing macros. An optional location
+check can instead limit only the announcement while leaving `/cast` available:
+
+```text
+#showtooltip Shadow Bolt
+/cast Shadow Bolt
+/run if not (C_PvP.IsBattleground() or C_PvP.IsArena()) then SlashCmdList.RPGPHRASEBOOKS('say global "Shadow Bolt"') end
+```
+
+For greetings, invoke a book directly with `/rpg say character "Greetings"`.
+Use `whisper` to send to the selected player, whose full first name, surname,
+and player identity must be readable. An invalid whisper target is skipped with
+a private explanation and no public-chat fallback. The recipient and phrase
+are captured together, so changing targets cannot redirect a pending attempt.
+
+WoW may restrict add-on chat even when a built-in `/say` macro works. RPG skips
+known chat lockdowns, does not queue retries, and cannot guarantee combat
+announcements. Use **Preview** for a private check and debug output to identify
+chance, target, location, or cooldown skips.

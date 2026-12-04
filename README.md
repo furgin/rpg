@@ -9,6 +9,8 @@ Targets **Forever 1.60.1** (interface **16001**).
 
 ## Install
 
+Install from CurseForge.
+
 Copy the repository's `RPG` folder into your Forever client's `Interface/AddOns`
 directory. The resulting path should be:
 

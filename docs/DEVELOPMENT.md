@@ -126,7 +126,9 @@ changes since the last release, then chooses a major, minor, or patch bump. It
 updates the TOC and npm version metadata, runs the checks, commits the intended
 release files, builds the ZIP, and tags the release commit as `v<version>`. With no
 previous release tags, it uses the TOC version for the first release. A tagged
-release requires a Git repository with at least one commit.
+release requires a Git repository with at least one commit. It also returns a
+versioned changelog message ready to paste into CurseForge. You can request a
+changelog for an existing tagged version without creating another release.
 
 For ZIP-only packaging, run `npm test`, then:
 

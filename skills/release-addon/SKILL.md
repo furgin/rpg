@@ -1,18 +1,23 @@
 ---
 name: release-addon
-description: Release RPG Phrasebooks by selecting a SemVer version, updating version metadata, building the CurseForge ZIP, and creating a local annotated Git version tag. Use for release requests with or without an explicit version, or ZIP-only packaging requests.
+description: Release RPG Phrasebooks by selecting a SemVer version, writing a changelog message, updating version metadata, building the CurseForge ZIP, and creating a local annotated Git version tag. Use for release requests with or without an explicit version, ZIP-only packaging, or changelog messages for existing tagged releases.
 ---
 
 # Release RPG Phrasebooks
 
-Complete a release locally: choose its version, commit the intended release,
-build the CurseForge artifact, and create an annotated `v<version>` Git tag.
+Complete a release locally: choose its version, draft its changelog message,
+commit the intended release, build the CurseForge artifact, and create an
+annotated `v<version>` Git tag.
 Uploading to CurseForge and pushing commits or tags require a separate request.
 Use the repository's `RPG/` source, not the installed game copy.
 
 For an explicit ZIP-only or rebuild request, use Build ZIP without bumping,
 committing, or tagging. An ordinary release request includes version selection
 and tagging; do not silently treat it as ZIP-only packaging.
+
+For a changelog-only request, use the requested release's tag and the Changelog
+message section, then return the entry. Updating this skill or writing notes for
+an existing release does not start a release or change its version, ZIP, or tag.
 
 ## Inspect and select the version
 
@@ -64,6 +69,30 @@ and tagging; do not silently treat it as ZIP-only packaging.
    version from the release history instead. With a prior release and no new
    changes, report that there is nothing new rather than fabricating an automatic
    empty release.
+
+## Changelog message
+
+Write a Markdown changelog message for every released version, ready to paste
+into CurseForge's Changelog field. Start with the version, followed by concise
+bullets describing changes that affect players. Group additions, fixes, and
+breaking changes when that helps; omit empty categories. Include required user
+actions or compatibility changes when applicable, and distinguish verified
+behavior from anything still requiring an in-game check.
+
+Use the same reviewed changes that informed the version bump. Describe the
+resulting behavior, rather than copying commit subjects or listing internal
+files, tests, hashes, and development tooling. For the first release, label it
+"Initial release" and summarize its supported game version and main features.
+
+For an existing release, inspect its tagged source and documentation and compare
+the previous release tag to the requested tag. Exclude changes made after that
+tag, even if the working tree or HEAD contains newer features. With no previous
+tag, summarize the initial tagged feature set.
+
+If the repository already maintains a changelog file, update its version entry
+before the release commit. Otherwise provide the message in the final response;
+a new changelog file is not required. A changelog-only request returns the entry
+without building an archive, committing, tagging, or publishing.
 
 ## Prepare and commit
 
@@ -135,6 +164,7 @@ and any completed steps; never force or delete a tag to retry. Do not claim a
 tagged release when only the ZIP or commit succeeded.
 
 Report the version, previous tag and bump reason (or explicit version), local tag
-and commit, test results, and a link to the ZIP with its SHA-256. State that the
-artifact and tag were created locally. Packaging and automated tests do not
-establish in-game behavior.
+and commit, test results, and a link to the ZIP with its SHA-256. Include the
+versioned changelog message as ready-to-paste Markdown in the final response.
+State that the artifact and tag were created locally. Packaging and automated
+tests do not establish in-game behavior.

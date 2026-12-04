@@ -32,7 +32,9 @@ other player must have a build that supports version checks; this is a report
 from another player's installed copy.
 
 Development installations log sent and received announcements and replies, plus
-cancelled or skipped sends, in private chat. Release ZIPs disable these comms
+cancelled or skipped sends, in private chat. Incoming logs identify the player,
+version, and whether it is an announcement or reply, even when no response is
+needed. Release ZIPs disable these comms
 diagnostics automatically. The **Show debug rolls in chat** option controls
 phrase rolls separately.
 

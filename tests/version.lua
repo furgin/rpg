@@ -235,9 +235,26 @@ test("dev builds log announcements and replies in both directions and release bu
         if debug then
             equal(state:count("Comms OUT [GUILD]: Q1|2.0.0"), 1)
             equal(state:count("Comms OUT [GUILD]: V1|2.0.0"), 1)
-            equal(state:count("Comms IN [GUILD] Peer-Realm: Q1|1.0.0"), 1)
-            equal(state:count("Comms IN [GUILD] Peer-Realm: V1|2.0.0"), 1)
+            equal(state:count("Comms IN [GUILD] Peer-Realm: announced version 1.0.0 (Q1|1.0.0)"), 1)
+            equal(state:count("Comms IN [GUILD] Peer-Realm: replied with version 2.0.0 (V1|2.0.0)"), 1)
         else equal(state:count("Comms "), 0) end
+    end
+end)
+
+test("dev logs each peer's equal or newer announcement even when no reply is needed", function()
+    for _, channel in ipairs({ "GUILD", "PARTY", "RAID", "INSTANCE_CHAT" }) do
+        for _, debug in ipairs({ true, false }) do
+            local state = fixture({ group = channel ~= "GUILD" and channel or nil, debug = debug })
+            state:world()
+            local sent = #state.sent
+            state:receive("Q1|2.0.0", channel, "Same-Realm")
+            state:receive("Q1|3.0.0", channel, "Newer-Realm")
+            state:advance(120)
+            equal(#state.sent, sent)
+            equal(state:count("Comms IN [" .. channel .. "] Same-Realm: announced version 2.0.0 (Q1|2.0.0)"), debug and 1 or 0)
+            equal(state:count("Comms IN [" .. channel .. "] Newer-Realm: announced version 3.0.0 (Q1|3.0.0)"), debug and 1 or 0)
+            if not debug then equal(state:count("Comms "), 0) end
+        end
     end
 end)
 
@@ -246,7 +263,7 @@ test("Forever's broad restriction flag does not block guild and group announceme
     state.restricted = true
     state:world()
     equal(#state.sent, 2)
-    equal(state:count("queued; Success (0)"), 2)
+    equal(state:count("queued, result: Success (0)"), 2)
     state:receive("Q1|1.0.0", "GUILD"); state:receive("Q1|1.0.0", "PARTY")
     state:advance(4)
     equal(#state.sent, 4)

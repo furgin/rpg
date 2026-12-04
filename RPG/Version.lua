@@ -127,7 +127,7 @@ function RPG.CreateVersionCheck(version)
             lastSend[state.channel] = GetTime()
             local sent, result = pcall(C_ChatInfo.SendAddonMessage, prefix, message, state.channel)
             if sent and result == 0 then
-                debug("OUT [" .. state.channel .. "]: " .. message .. " (queued; " .. sendResultText(result) .. ")")
+                debug("OUT [" .. state.channel .. "]: " .. message .. " - queued, result: " .. sendResultText(result))
             elseif sent then
                 debug("SKIP [" .. state.channel .. "]: send result " .. sendResultText(result) .. ".")
             else debug("SKIP [" .. state.channel .. "]: the send API raised an error.") end
@@ -183,7 +183,9 @@ function RPG.CreateVersionCheck(version)
             local kind, text = message:match("^([QV])1|(.+)$")
             local remote = text and parseVersion(text)
             if not remote then return end
-            debug("IN [" .. channel .. "] " .. sender .. ": " .. message)
+            local description = kind == "Q" and "announced" or "replied with"
+            debug("IN [" .. channel .. "] " .. sender .. ": " .. description .. " version " .. remote.text
+                .. " (" .. message .. ")")
             remember(remote)
             if compare(remote, own) >= 0 and state.kind == "V" then
                 cancel(state)

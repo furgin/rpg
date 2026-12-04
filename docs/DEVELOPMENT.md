@@ -65,7 +65,9 @@ report it as true while guild messaging works, as documented in
 [Campkeeper's Forever findings](https://www.curseforge.com/wow/addons/campkeeper/files/9129067).
 The send API's result determines whether the packet was accepted. Development
 `OUT` logs include the result name and code and mean the packet was queued;
-`IN` logs show packets actually received. Rejected sends also include the result
+`IN` logs show packets actually received, identifying each player's version and
+whether they announced or replied, regardless of whether a response is needed.
+Rejected sends also include the result
 code, while Lua API errors are identified separately.
 
 The repository's `Build.lua` enables private comms diagnostics. The install

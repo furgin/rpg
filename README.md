@@ -53,8 +53,8 @@ Give your agent the [phrasebook generation guide](PHRASEBOOK_AGENT_GUIDE.md), or
 its raw text URL, with a prompt such as:
 
 ```text
-Read <URL_TO_GUIDE> and generate a phrase book for my <character details>.
-I will trigger this when I <cast spell X / say hello / other action>.
+Read github.com/furgin/rpg/blob/master/PHRASEBOOK_AGENT_GUIDE.md and generate a phrase
+book for my <character details>. I will trigger this phrasebook when I <cast spell X / say hello / other action>.
 ```
 
 The guide contains the complete import format and supported conditions.

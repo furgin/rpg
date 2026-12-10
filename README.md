@@ -4,6 +4,8 @@ A small, dependency-free World of Warcraft Forever add-on. Create named
 phrasebooks, choose how often they speak, and invoke them from a macro. Phrases
 can use your target's name and conditions for creature type, attitude, or social
 relationship. Supports public speech and whispers to a selected player.
+Categorized books can also notify another RPG user and offer or automatically
+speak a response from that player's own phrasebooks.
 
 Targets **Forever 1.60.1** (interface **16001**).
 
@@ -35,10 +37,13 @@ AddOns list. After updating an existing installation, use `/reload`. Only the
 5. Copy the scoped command shown in the editor into your macro. Choose **Say**
    or **Whisper** beside that field to select delivery.
 
-On login or `/reload`, RPG prints its installed version privately. It exchanges
+On login or `/reload`, RPG prints its installed version privately. The first
+startup of each version also includes a one-line summary of what's new, shown
+once per account across characters and client restarts. It exchanges
 version numbers through hidden guild and group messages and shows one private
 notice when a newer version is reported. Repository installs also log those
-messages for development; release ZIPs keep that comms logging off. See
+messages for development; release ZIPs keep that comms logging off by default.
+The debug option enables hidden-message diagnostics in either build. See
 [startup and version notices](docs/USER_GUIDE.md#startup-and-version-notices).
 
 The first launch also includes a Global **Shadow Bolt** example at **5%**. To
@@ -51,7 +56,7 @@ invoke it alongside the spell:
 ```
 
 RPG attempts the announcement when you press the macro, even if the cast fails
-or never finishes. It does not automatically detect casts or greetings. WoW can
+or never finishes. It does not automatically detect casts or typed greetings. WoW can
 restrict add-on chat, so combat announcements are not guaranteed even when a
 built-in `/say` macro works.
 
@@ -94,6 +99,16 @@ See the [user guide](docs/USER_GUIDE.md#import-and-export) for details.
 | **Shared cooldown** | Account-wide setting in Options that limits ordinary books across both scopes; timing is tracked per character. |
 | **Always active** | Bypasses chance and both cooldown waits. Target conditions, location suppression, and chat restrictions still apply. Its sends restart the shared cooldown for ordinary books. |
 | **Location suppression** | Options can silence all books in battlegrounds/arenas or dungeon instances. Private previews remain available. |
+| **Category** | None, Greeting, Goodbye, Thanks, or Congratulations. A confirmed line can send a hidden notification to your selected player. |
+| **Responds to / Reply mode** | Match an incoming category and choose Auto (random reply), Prompt (choose a line), or Ignore (do nothing; the default). |
+
+For a simple exchange, give your **Greetings** book the **Greeting** category.
+The other player creates their own **Greeting replies** book, sets **Responds
+to: Greeting** and **Reply mode: Prompt**, then saves it. Target them and invoke
+your Greetings book. They receive a private notice and can choose a reply from
+their book. Both players need this feature. Replies end the exchange, preventing
+greeting loops. If WoW rejects an Auto reply, RPG offers a prompt instead.
+See [categories and replies](docs/USER_GUIDE.md#categories-and-replies).
 
 Each usable phrase entry has equal selection odds. **Creature type**,
 **Attitude**, and **Relationship** selectors restrict which entries qualify.
@@ -121,8 +136,8 @@ Click **Save** to keep book edits; WoW writes them to disk on logout or `/reload
 
 ## Troubleshooting
 
-- **Nothing is spoken:** try **Preview**, then enable **Show debug rolls in chat
-  (only you)** under Options. Check chance, cooldowns, target conditions, and
+- **Nothing is spoken:** try **Preview**, then enable **Show debug rolls and addon
+  messages (only you)** under Options. Check chance, cooldowns, target conditions, and
   location suppression. A debug `PASS` confirms the roll, not chat delivery.
 - **Whisper is skipped:** select a player with a readable full name and identity.
   NPCs and missing targets cannot receive these whispers; there is no public-chat

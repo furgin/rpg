@@ -10,6 +10,7 @@ import text; no repository download or code verification is needed to create boo
 - [Books and scopes](#books-and-scopes)
 - [Editing and saving](#editing-and-saving)
 - [Settings and announcement options](#settings-and-announcement-options)
+- [Categories and replies](#categories-and-replies)
 - [Import and export](#import-and-export)
 - [Target conditions](#target-conditions)
 - [Macros](#macros)
@@ -17,7 +18,10 @@ import text; no repository download or code verification is needed to create boo
 ## Startup and version notices
 
 On login or `/reload`, a private startup message shows **RPG Phrasebooks:** in
-blue and the installed version in white.
+blue and the installed version in white. The first time your account runs each
+version, the same line also includes a short summary of what's new. This is
+remembered across `/reload`, client restarts, and characters, so later startups
+show the version alone.
 
 RPG announces its version through hidden addon messages to your guild and current
 party, raid, or instance group. It also announces when joining a new group or
@@ -35,8 +39,10 @@ Development installations log sent and received announcements and replies, plus
 cancelled or skipped sends, in private chat. Incoming logs identify the player,
 version, and whether it is an announcement or reply, even when no response is
 needed. Release ZIPs disable these comms
-diagnostics automatically. The **Show debug rolls in chat** option controls
-phrase rolls separately.
+diagnostics by default. **Show debug rolls and addon messages** in Options also
+enables hidden-message diagnostics in either build, including incoming and
+outgoing social packets, send results, and reasons a response was skipped.
+Logs appear privately in your chat window.
 
 ## Books and scopes
 
@@ -89,7 +95,7 @@ tag syntax is for imported text.
 **Apply** updates the draft; **Cancel** discards changes in that dialog. Escape
 closes an open choice menu first, then cancels the phrase dialog. **Book settings**
 uses the same Apply/Cancel pattern for the name, chance, cooldown, and Always
-active flag. To remove the selected saved book, click **Delete phrasebook**
+active flag, category, response category, and reply mode. To remove the selected saved book, click **Delete phrasebook**
 below the book controls and confirm. It is disabled for an unsaved new book.
 
 Click **Save** in the main editor to keep the complete book. **Preview** uses
@@ -143,7 +149,7 @@ These account-wide options apply immediately and persist across reloads:
 | --- | --- |
 | **Disable announcements in battlegrounds and arenas** | Silences books throughout those instances, including preparation; outdoor PvP and duels are unaffected. |
 | **Disable announcements in dungeon instances** | Silences books inside dungeons; raids and outdoor groups are unaffected. |
-| **Show debug rolls in chat (only you)** | Reports chance results and reasons for skipping an announcement privately. |
+| **Show debug rolls and addon messages (only you)** | Reports chance results, hidden incoming/outgoing RPG messages, API send results, and reasons for skipped replies privately. |
 
 Both suppression options apply to Always active books and leave spell casts,
 editing, and private previews available. Skipped announcements are not queued
@@ -155,6 +161,73 @@ cooldown, or suppressed location skips the roll. Use `/rpg status` to inspect
 remaining waits and the last confirmed message; `/rpg list` shows saved books
 and their settings.
 
+## Categories and replies
+
+In **Book settings**, choose a **Category** for a book you want to use to start
+an interaction: **Greeting**, **Goodbye**, **Thanks**, or **Congratulations**.
+**None** keeps ordinary speech. Click **Apply**, then **Save**.
+
+When you invoke a categorized book while targeting a player, RPG speaks its
+phrase normally. After your client receives the matching chat confirmation,
+RPG sends a hidden category notification to that player. Both players need a
+version supporting this feature and permission to exchange addon messages.
+An NPC, no readable player target, failed roll, preview, or missing confirmation
+produces no notification. This does not scan nearby players or interpret typed
+chat.
+
+The recipient writes their own response book and sets **Responds to** to the
+incoming category. Its **Reply mode** controls what happens:
+
+| Reply mode | Behavior |
+| --- | --- |
+| **Ignore** | Does nothing. This is the default for new and existing books. |
+| **Prompt** | Shows a private notice and the eligible lines from this book. Click the exact line you want to speak, or dismiss the window. |
+| **Auto** | Chooses one eligible line at random and attempts to speak it. If the chat API rejects the attempt, RPG offers the choices in a prompt instead. |
+
+For example, one player's **Greetings** book has **Category: Greeting**. Your
+**Greeting replies** book has **Responds to: Greeting**, **Reply mode: Prompt**,
+and lines such as `Well met, {target}!` and `A pleasure to see you!`. When they
+target you and invoke Greetings, you privately see **Player sent you a
+greeting** and can choose either usable line. No book transfer or shared wording
+is required.
+
+Replies use the original delivery: a Say gets a Say reply; a whisper gets a
+whisper back to its sender. `{target}` in a reply means that sender, even after
+you change targets. Creature-type, attitude, and relationship conditions use
+readable sender data only when you had that player selected as the notification
+arrived. Otherwise those conditions are unavailable; plain lines and sender-name
+lines can still qualify. Include some unrestricted lines for responses that
+should work without targeting the sender.
+
+Only one response book is selected: Character books take precedence, then names
+sort alphabetically within each scope. A same-named Character book overrides
+Global even when set to Ignore. The selected book does not fall back to another
+book when its chance, conditions, or cooldown prevent a response.
+
+Chance is checked once before a prompt or automatic reply. Selecting a line
+does not reroll it. Shared/book cooldowns and location suppression still apply,
+and selecting a line checks them again. Always active bypasses chance and the
+usual cooldowns. Prompts expire after 60 seconds, with up to five pending
+interactions; duplicate messages and rapid repeated interactions are limited.
+Changing or moving the response book invalidates its open prompts.
+
+A reply ends that interaction, including when its book also has a category.
+It cannot start an automatic greeting loop. You can still invoke that same book
+manually to start a new interaction. Automatic speech remains subject to WoW's
+chat restrictions; an accepted API call without a readable confirmation is not
+retried or treated as proof of delivery.
+
+You can target yourself to test an interaction. Your own response book still
+needs **Responds to: Greeting** (or the chosen category) and **Auto** or
+**Prompt**. Chance, book cooldowns and shared cooldowns still apply to a self-test.
+Enable **Show debug rolls and addon messages** in Options to trace **Social OUT**,
+**Social IN**, the matched book, and any **Social SKIP** reason. **OUT** means
+the API queued the hidden message; **IN** means RPG actually received it.
+**Social WAIT** means RPG is awaiting ordinary chat confirmation before sending
+a notification; after ten seconds without confirmation, debugging reports that
+the hidden notification was not sent. Self-tests use the game's actual addon
+messaging route and do not create a local substitute for a missing packet.
+
 ## Import and export
 
 Choose the intended scope before importing. Import always creates a new
@@ -165,7 +238,7 @@ unchanged.
    bullets, or explanations. Use the whole-book format, including its header,
    name, and settings; see the [complete format](../PHRASEBOOK_AGENT_GUIDE.md#whole-book-transfer-format).
 2. Click **Import**. The add-on parses the text and reads the name, chance,
-   cooldown, and Always active setting directly from it. If parsing fails, the
+   cooldown, Always active, and any category/reply settings directly from it. If parsing fails, the
    dialog shows an error and leaves the current draft and saved books unchanged.
    Invalid phrases identify their input line; correct the text and try again.
 3. A duplicate name in the chosen scope receives the first available numbered

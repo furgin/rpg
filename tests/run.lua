@@ -357,7 +357,7 @@ test("scope upgrade keeps existing global books and cooldown history in place", 
     local history = { Legacy = 1000 }
     local character = { lastByBook = history, lastAttemptByBook = { Legacy = 1000 } }
     equal(RPG.Initialize(saved, character), saved)
-    equal(saved.version, 5)
+    equal(saved.version, 6)
     equal(saved.books, books)
     equal(character.lastByBook, history)
     equal(next(character.books), nil)
@@ -1321,8 +1321,8 @@ test("phrase migration preserves literal text and conditions in both scopes acro
     local saved = { version = 2, books = { Old = { chance = 25, phrases = { literal, existing } } } }
     local character = { books = { Old = { chance = 50, phrases = { "Private text" } } } }
     RPG.Initialize(saved, character)
-    equal(saved.version, 5)
-    equal(character.version, 5)
+    equal(saved.version, 6)
+    equal(character.version, 6)
     equal(saved.books.Old.phrases[1].text, literal)
     equal(saved.books.Old.phrases[1].targetTypes, nil)
     equal(saved.books.Old.phrases[2], existing)
@@ -1918,8 +1918,8 @@ test("always active defaults off, preserves old history and counts new sends", f
     local character = { version = 3, lastSay = { book = "Default", phrase = "Default", at = 1000 },
         books = { Private = { chance = 100, phrases = { "Private" } } } }
     RPG.Initialize(saved, character)
-    equal(saved.version, 5)
-    equal(character.version, 5)
+    equal(saved.version, 6)
+    equal(character.version, 6)
     equal(saved.books.Default.alwaysActive, false)
     equal(saved.books.Invalid.alwaysActive, false)
     equal(saved.books.Greeting.alwaysActive, true)
@@ -1946,8 +1946,8 @@ test("legacy shared cooldown flags migrate to always active in both scopes witho
         Private = { chance = 0, phrases = { "Private hello" }, ignoreSharedCooldown = true },
     }, lastSharedSayAt = 1000, lastAttemptAt = 1001, lastAttemptByBook = { Enabled = 1001 } }
     RPG.Initialize(saved, character)
-    equal(saved.version, 5)
-    equal(character.version, 5)
+    equal(saved.version, 6)
+    equal(character.version, 6)
     equal(saved.books.Enabled.alwaysActive, true)
     equal(saved.books.Enabled.chance, 0)
     equal(saved.books.Enabled.cooldownSeconds, 30)

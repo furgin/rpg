@@ -1,0 +1,476 @@
+local passed = 0
+local function equal(actual, expected)
+    assert(actual == expected, "expected " .. tostring(expected) .. ", got " .. tostring(actual))
+end
+local function test(name, run)
+    local ok, err = pcall(run)
+    if not ok then io.stderr:write(name .. ": " .. tostring(err) .. "\n"); os.exit(1) end
+    passed = passed + 1
+    print("PASS " .. name)
+end
+
+local function fixture(options)
+    options = options or {}
+    local state = { now = 100, sent = {}, speech = {}, messages = {}, timers = {}, prompts = {},
+        target = { first = "Borin", surname = "Stone", guid = "Player-Borin", player = true }, draws = 0 }
+    local RPG = {}
+    for _, file in ipairs({ "Core", "Phrases", "Editor", "Version", "Interactions" }) do
+        assert(loadfile("RPG/" .. file .. ".lua"))("RPG", RPG)
+    end
+    state.RPG = RPG
+    RPG.CommsDebug = options.debug == true
+    GetTime = function() return state.now end
+    GetServerTime = function() return 1000000 + math.floor(state.now) end
+    UnitGUID = function(unit) return unit == "player" and "Player-Self" or state.target.guid end
+    UnitName = function(unit)
+        if unit == "player" then return "My", "Character" end
+        return state.target.first, state.target.surname
+    end
+    UnitIsPlayer = function() return state.target.player end
+    UnitCreatureType = function() return "Humanoid", 7 end
+    UnitReaction = function() return 5 end
+    UnitIsInMyGuild = function() return true end
+    issecretvalue = function(value) return value == state.secret end
+    IsInInstance = function() return state.instance ~= nil, state.instance end
+    C_PvP = { IsBattleground = function() return state.instance == "pvp" end, IsArena = function() return false end }
+    C_RecentAllies = nil
+    math.random = function(limit)
+        state.draws = state.draws + 1
+        if limit then return state.pick or 1 end
+        return state.roll or 0.5
+    end
+    C_ChatInfo = {
+        RegisterAddonMessagePrefix = function() return options.registration or 0 end,
+        InChatMessagingLockdown = function() return state.locked end,
+        SendAddonMessage = function(prefix, text, channel, recipient)
+            if state.rejectAddon then error("Addon chat blocked") end
+            state.sent[#state.sent + 1] = { prefix = prefix, text = text, channel = channel, recipient = recipient }
+            if state.loopbackAddon and recipient == "My Character" and (state.addonResult or 0) == 0 then
+                state:emit("CHAT_MSG_ADDON", prefix, text, channel, "My Character-Realm")
+            end
+            return state.addonResult or 0
+        end,
+        SendChatMessage = function(text, channel, _, recipient)
+            if state.rejectSpeech then error("Speech blocked") end
+            state.speech[#state.speech + 1] = { text = text, channel = channel, recipient = recipient }
+            if state.echoOnSend then state:echo(text, channel, recipient) end
+        end,
+    }
+    Enum = { SendAddonMessageResult = { Success = 0, AddonMessageThrottle = 3 } }
+    C_Timer = { NewTimer = function(delay, callback)
+        local timer = { at = state.now + delay, callback = callback }
+        state.timers[#state.timers + 1] = timer
+        return timer
+    end }
+    C_AddOns = { GetAddOnMetadata = function() return "test-version" end }
+    DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) state.messages[#state.messages + 1] = text end }
+    SlashCmdList = {}
+    RPGPhrasebooksDB, RPGPhrasebooksCharacterDB = { books = {} }, {}
+    CreateFrame = function()
+        local frame = {}
+        function frame:RegisterEvent() end
+        function frame:UnregisterEvent() end
+        function frame:SetScript(_, callback) self.callback = callback end
+        state.frame = frame
+        return frame
+    end
+    RPG.ShowReplyPrompt = function(request)
+        state.prompt = request
+        state.prompts[#state.prompts + 1] = request or false
+    end
+    function state:emit(event, ...)
+        self.frame.callback(self.frame, event, ...)
+    end
+    function state:echo(text, channel, recipient, guid)
+        if channel == "WHISPER" then self:emit("CHAT_MSG_WHISPER_INFORM", text, recipient)
+        else
+            local unpackValues = unpack or table.unpack
+            self:emit("CHAT_MSG_SAY", unpackValues({ [1] = text, [12] = guid or "Player-Self" }, 1, 12))
+        end
+    end
+    function state:receive(id, category, delivery, sender)
+        self:emit("CHAT_MSG_ADDON", "RPGSocial", "I1|1000-" .. (id or 1) .. "|" .. (category or "greeting")
+            .. "|" .. (delivery or "SAY"), "WHISPER", sender or "Borin Stone-Realm")
+    end
+    function state:advance(seconds)
+        self.now = self.now + seconds
+        for _, timer in ipairs(self.timers) do
+            if not timer.done and timer.at <= self.now then timer.done = true; timer.callback() end
+        end
+    end
+    function state:save(name, text, settings)
+        settings = settings or {}
+        return assert(RPG.SaveBook(nil, name, settings.chance or 100, text or "Hello, {target}!",
+            settings.cooldown or 0, settings.scope or "global", settings.alwaysActive or false, settings))
+    end
+    function state:responder(mode, settings)
+        settings = settings or {}
+        settings.replyMode, settings.respondsTo = mode or "prompt", "greeting"
+        return self:save("Response", "Hello, {target}!\nWell met, {target}!", settings)
+    end
+    function state:logged(fragment)
+        for _, message in ipairs(self.messages) do if message:find(fragment, 1, true) then return true end end
+        return false
+    end
+    assert(loadfile("RPG/RPG.lua"))("RPG", RPG)
+    state:emit("ADDON_LOADED", "RPG")
+    return state
+end
+
+test("old books default to no category and Ignore while social settings survive edits, moves and reload", function()
+    local state = fixture()
+    local RPG = state.RPG
+    RPG.Initialize({ books = { Old = { chance = 100, phrases = { "Hello" } } } }, {})
+    equal(RPG.db.books.Old.category, "none"); equal(RPG.db.books.Old.replyMode, "ignore")
+    equal(RPG.db.version, 6)
+    state:save("Social", "Hello", { category = "greeting", respondsTo = "greeting", replyMode = "auto" })
+    assert(RPG.SaveBook("Social", "Renamed", 50, "Updated", nil, "global"))
+    equal(RPG.db.books.Renamed.replyMode, "auto")
+    assert(RPG.MoveBook("Renamed", "global", "character"))
+    RPG.Initialize(RPG.db, RPG.character)
+    equal(RPG.character.books.Renamed.category, "greeting")
+    equal(RPG.character.books.Renamed.respondsTo, "greeting")
+    equal(RPG.character.books.Renamed.replyMode, "auto")
+    for _, settings in ipairs({ { category = "unknown" }, { respondsTo = "greetings" }, { replyMode = "yes" }, { category = false } }) do
+        equal(RPG.SaveBook("Renamed", "Invalid", 100, "Bad", 0, "character", false, settings), nil)
+        assert(RPG.character.books.Renamed)
+    end
+end)
+
+test("a confirmed greeting sends one hidden notification to the originally selected player", function()
+    local state = fixture()
+    state:save("Greeting", "Hello, {target}!", { category = "greeting" })
+    state.RPG.HandleCommand('say "Greeting"')
+    equal(state.speech[1].text, "Hello, Borin!"); equal(#state.sent, 0)
+    state.target.first, state.target.surname = "Other", "Person"
+    state:echo("Hello, Borin!", "SAY", nil, "Player-Stranger")
+    equal(#state.sent, 0)
+    state:echo("Hello, Borin!", "SAY")
+    equal(#state.sent, 1)
+    equal(state.sent[1].recipient, "Borin Stone")
+    equal(state.sent[1].prefix, "RPGSocial"); equal(state.sent[1].channel, "WHISPER")
+    assert(state.sent[1].text:match("^I1|%d+%-%d+|greeting|SAY$"))
+    state:echo("Hello, Borin!", "SAY"); equal(#state.sent, 1)
+end)
+
+test("whisper greetings keep their original address and use delivery confirmation", function()
+    local state = fixture()
+    state:save("Greeting", nil, { category = "goodbye" })
+    state.RPG.HandleCommand('whisper "Greeting"')
+    equal(state.speech[1].recipient, "Borin Stone")
+    state:echo(state.speech[1].text, "WHISPER", "Wrong Person"); equal(#state.sent, 0)
+    state:echo(state.speech[1].text, "WHISPER", "Borin Stone")
+    equal(#state.sent, 1); assert(state.sent[1].text:match("|goodbye|WHISPER$"))
+end)
+
+test("outgoing notifications are limited independently of speech and addon failures are not retried", function()
+    local state = fixture()
+    state:save("Greeting", "Hello", { category = "greeting", alwaysActive = true })
+    state.echoOnSend = true
+    for _ = 1, 10 do state.RPG.HandleCommand('say "Greeting"') end
+    equal(#state.speech, 10); equal(#state.sent, 1)
+    state:advance(5); state.RPG.HandleCommand('say "Greeting"'); equal(#state.sent, 2)
+    state.target.first, state.target.surname, state.target.guid = "Other", "Person", "Player-Other"
+    state.RPG.HandleCommand('say "Greeting"'); equal(#state.sent, 2)
+    state:advance(1); state.RPG.HandleCommand('say "Greeting"'); equal(#state.sent, 3)
+    state:advance(5); state.rejectAddon = true
+    equal(state.RPG.HandleCommand('say "Greeting"'), "sent")
+    state:advance(30); equal(#state.sent, 3)
+end)
+
+test("previews, missed rolls, NPCs and rejected or unconfirmed chat never notify another player", function()
+    local state = fixture()
+    state:save("Greeting", "Hello", { category = "greeting" })
+    state.RPG.HandleCommand('preview "Greeting"'); equal(#state.sent, 0)
+    state.RPG.db.books.Greeting.chance = 0
+    state.RPG.HandleCommand('say "Greeting"'); equal(#state.speech, 0)
+    state.RPG.db.books.Greeting.chance = 100
+    state.target.player = false; state.echoOnSend = true
+    state.RPG.HandleCommand('say "Greeting"'); equal(#state.sent, 0)
+    state.target.player = true; state.rejectSpeech = true
+    state.RPG.HandleCommand('say "Greeting"'); equal(#state.sent, 0)
+    state.rejectSpeech, state.echoOnSend = false, false
+    state.RPG.HandleCommand('say "Greeting"'); equal(#state.sent, 0)
+end)
+
+test("Prompt presents all eligible lines and sends the selected reply to the captured sender", function()
+    local state = fixture()
+    state:responder("prompt")
+    state:receive(1, "greeting", "WHISPER")
+    local request = assert(state.prompt)
+    equal(#state.speech, 0); equal(#request.choices, 2)
+    equal(request.choices[2], "Well met, Borin!")
+    equal(state.RPG.character.lastSay, nil)
+    local draws = state.draws
+    state.target.first, state.target.surname = "Different", "Player"
+    state.echoOnSend = true
+    equal(state.RPG.interactions:Reply(request, request.choices[2]), "sent")
+    equal(state.draws, draws)
+    equal(state.speech[1].text, "Well met, Borin!")
+    equal(state.speech[1].channel, "WHISPER")
+    equal(state.speech[1].recipient, "Borin Stone-Realm")
+    equal(state.RPG.character.lastSay.recipient, "Borin Stone-Realm")
+    equal(state.prompt, nil); equal(#state.sent, 0)
+    state.RPG.interactions:Reply(request, request.choices[1]); equal(#state.speech, 1)
+end)
+
+test("Auto picks one line, records cooldowns and never triggers another category notification", function()
+    local state = fixture()
+    state:responder("auto", { category = "greeting", cooldown = 30 })
+    state.pick, state.echoOnSend = 2, true
+    state:receive()
+    equal(#state.speech, 1); equal(state.speech[1].text, "Well met, Borin!")
+    equal(state.speech[1].channel, "SAY")
+    equal(state.RPG.character.lastSay.book, "Response")
+    equal(state.RPG.CooldownRemaining("Response", GetServerTime(), GetTime()), 30)
+    equal(state.prompt, nil); equal(#state.sent, 0)
+end)
+
+test("blocked Auto replies fall back to a prompt without an automatic retry or cooldown reservation", function()
+    for _, failure in ipairs({ "rejectSpeech", "locked" }) do
+        local state = fixture()
+        state:responder("auto", { cooldown = 30 })
+        state[failure] = true
+        state:receive()
+        local request = assert(state.prompt)
+        equal(#state.speech, 0); equal(state.RPG.character.lastAttemptAt, nil)
+        state:advance(10); equal(#state.speech, 0)
+        state[failure], state.echoOnSend = false, true
+        state.RPG.interactions:Reply(request, request.choices[1])
+        equal(#state.speech, 1); equal(state.RPG.character.lastSay.book, "Response")
+    end
+end)
+
+test("an accepted Auto send without a chat echo reserves cooldown and never retries or opens a prompt", function()
+    local state = fixture()
+    state:responder("auto", { cooldown = 30 })
+    state:receive()
+    equal(#state.speech, 1); equal(state.RPG.character.lastSay, nil)
+    assert(state.RPG.character.lastAttemptAt)
+    state:advance(60)
+    equal(#state.speech, 1); equal(state.prompt, nil)
+end)
+
+test("Ignore and unmatched categories do nothing", function()
+    local state = fixture()
+    state:responder("ignore")
+    local notices = #state.messages
+    state:receive(); equal(#state.messages, notices); equal(state.prompt, nil); equal(#state.speech, 0)
+    state.RPG.db.books.Response.replyMode = "auto"
+    state:advance(6); state:receive(2, "thanks")
+    equal(#state.messages, notices); equal(#state.speech, 0)
+end)
+
+test("each supported category matches its response book and has a readable private notice", function()
+    for _, category in ipairs({ "greeting", "goodbye", "thanks", "congratulations" }) do
+        local state = fixture()
+        state:save("Response", "A reply", { respondsTo = category, replyMode = "prompt" })
+        state:receive(1, category)
+        equal(assert(state.prompt).category, category)
+        local article = (category == "thanks" or category == "congratulations") and "" or "a "
+        equal(state.messages[#state.messages], "|cffbb88ffRPG:|r Borin Stone-Realm sent you " .. article .. category .. ".")
+    end
+end)
+
+test("malformed, secret and unrelated messages are ignored safely", function()
+    local state = fixture()
+    state:responder("auto")
+    local cases = {
+        { "Other", "I1|1000-1|greeting|SAY", "WHISPER", "Peer Name" },
+        { "RPGSocial", "I1|1000-1|greeting|SAY", "GUILD", "Peer Name" },
+        { "RPGSocial", "I2|1000-1|greeting|SAY", "WHISPER", "Peer Name" },
+        { "RPGSocial", "I1|1000-1|unknown|SAY", "WHISPER", "Peer Name" },
+        { "RPGSocial", "I1|1000-1|greeting|YELL", "WHISPER", "Peer Name" },
+        { "RPGSocial", "I1|1000-1|greeting|SAY", "WHISPER", "|Hbad" },
+    }
+    local unpackValues = unpack or table.unpack
+    for _, values in ipairs(cases) do state:emit("CHAT_MSG_ADDON", unpackValues(values)) end
+    state.secret = {}
+    for position = 1, 4 do
+        local values = { "RPGSocial", "I1|1000-1|greeting|SAY", "WHISPER", "Peer Name" }
+        values[position] = state.secret
+        state:emit("CHAT_MSG_ADDON", unpackValues(values))
+    end
+    equal(#state.speech, 0); equal(#state.prompts, 0)
+end)
+
+test("a self greeting travels through addon messaging and produces one reply without a loop", function()
+    local state = fixture()
+    state:save("Greeting", "Greetings!", { category = "greeting" })
+    state:responder("auto", { category = "greeting" })
+    state.target = { first = "My", surname = "Character", guid = "Player-Self", player = true }
+    state.echoOnSend, state.loopbackAddon = true, true
+    state.RPG.HandleCommand('say "Greeting"')
+    equal(#state.sent, 1); equal(state.sent[1].recipient, "My Character")
+    equal(#state.speech, 2); equal(state.speech[2].text, "Hello, My!")
+    equal(state.RPG.character.lastSay.book, "Response")
+    state:advance(60); equal(#state.sent, 1); equal(#state.speech, 2)
+end)
+
+test("the saved debug checkbox logs hidden packets in both directions and response decisions", function()
+    local state = fixture({ debug = false })
+    state.RPG.db.debugRolls = true
+    state:save("Greeting", "Greetings!", { category = "greeting" })
+    state:responder("prompt")
+    state.echoOnSend = true
+    state.RPG.HandleCommand('say "Greeting"')
+    assert(state:logged("Social OUT [WHISPER to Borin Stone]: I1||"))
+    assert(state:logged("queued; result: Success (0)"))
+    state:receive()
+    assert(state:logged("Social IN [WHISPER from Borin Stone-Realm]: I1||1000-1||greeting||SAY"))
+    assert(state:logged('greeting -> [Global] "Response" (Reply mode: prompt)'))
+    assert(state:logged("Social PROMPT [Borin Stone-Realm]: 2 choices"))
+    local request = assert(state.prompt)
+    state.RPG.interactions:Reply(request, request.choices[1])
+    assert(state:logged("Social REPLY CONFIRMED"))
+    assert(state:logged('selected line from "Response" -> sent'))
+end)
+
+test("development logging works independently and disabled logging stays quiet", function()
+    for _, enabled in ipairs({ false, true }) do
+        local state = fixture({ debug = enabled })
+        state:responder("prompt")
+        state:receive()
+        equal(state:logged("Social IN"), enabled)
+        equal(state:logged("Social PROMPT"), enabled)
+    end
+    local state = fixture()
+    state:responder("prompt")
+    state.RPG.db.debugRolls = true; state:receive()
+    assert(state:logged("Social IN"))
+    state.messages = {}; state.RPG.db.debugRolls = false
+    state:advance(6); state:receive(2)
+    equal(state:logged("Social IN"), false)
+end)
+
+test("debugging explains absent replies and redacts restricted or unsafe packet content", function()
+    local state = fixture({ debug = true })
+    state:receive(); assert(state:logged("no response book matches this category"))
+    state:responder("ignore"); state:advance(6); state:receive(2)
+    assert(state:logged("matching response books use Ignore"))
+    state.RPG.db.books.Response.replyMode = "auto"
+    state.RPG.SetGlobalCooldown(30)
+    state.RPG.RecordAttempt("Other", GetServerTime(), GetTime(), "global")
+    state:advance(6); state:receive(3); assert(state:logged("shared cooldown has 24.00 seconds remaining"))
+    state.RPG.SetGlobalCooldown(0); state.RPG.db.books.Response.chance = 0
+    state:advance(6); state:receive(4); assert(state:logged("reply miss"))
+    state:receive(4); assert(state:logged("duplicate interaction"))
+    state.secret = {}
+    state:emit("CHAT_MSG_ADDON", "RPGSocial", state.secret, "WHISPER", state.secret)
+    assert(state:logged("Social IN [WHISPER from <restricted>]: <restricted>"))
+    state:emit("CHAT_MSG_ADDON", "RPGSocial", "|Hunsafe\n", "WHISPER", "Peer Name")
+    assert(state:logged("||Hunsafe ")); assert(state:logged("malformed, restricted, or unsupported addon message"))
+end)
+
+test("debugging distinguishes waiting for chat confirmation, API rejection and missing delivery", function()
+    local state = fixture({ debug = true })
+    state:save("Greeting", "Greetings!", { category = "greeting" })
+    state.RPG.HandleCommand('say "Greeting"')
+    assert(state:logged('Social WAIT [Greeting]: /say awaiting chat confirmation'))
+    equal(#state.sent, 0)
+    state:advance(10)
+    assert(state:logged("hidden notification was not sent"))
+    state.echoOnSend, state.addonResult = true, 3
+    state.RPG.HandleCommand('say "Greeting"')
+    assert(state:logged("rejected; result: AddonMessageThrottle (3)"))
+    state:advance(6); state.rejectAddon = true
+    state.RPG.HandleCommand('say "Greeting"')
+    assert(state:logged("addon send API raised an error"))
+end)
+
+test("duplicates and bursts are limited even for Always active response books", function()
+    local state = fixture()
+    state:responder("auto", { alwaysActive = true, chance = 0 })
+    state:receive(); state:receive(); equal(#state.speech, 1)
+    state:advance(2); state:receive(2); equal(#state.speech, 1)
+    state:advance(4); state:receive(1); equal(#state.speech, 1)
+    state:receive(3); equal(#state.speech, 2)
+    state:receive(4, "greeting", "SAY", "Other Person"); equal(#state.speech, 2)
+    state:advance(1); state:receive(4, "greeting", "SAY", "Other Person"); equal(#state.speech, 3)
+end)
+
+test("chance, cooldown and location settings control both offers and selected replies", function()
+    local state = fixture()
+    state:responder("prompt", { chance = 0 })
+    state:receive(); equal(state.prompt, nil); equal(state.draws, 0)
+    state:advance(6); state.RPG.db.books.Response.chance = 50; state.roll = 0.9
+    state:receive(2); equal(state.prompt, nil)
+    state:advance(6); state.roll = 0.1; state.RPG.db.disableInDungeons = true; state.instance = "party"
+    state:receive(3); equal(state.prompt, nil)
+    state:advance(6); state.instance = nil; state:receive(4)
+    local request = assert(state.prompt)
+    state.RPG.SetGlobalCooldown(30)
+    state.RPG.RecordAttempt("Other", GetServerTime(), GetTime(), "global")
+    equal(state.RPG.interactions:Reply(request, request.choices[1]), "cooldown")
+    equal(#state.speech, 0)
+    state:advance(6); state:receive(5); equal(state.prompt, nil)
+end)
+
+test("reply conditions use the sender's readable target data and never another player's conditions", function()
+    local state = fixture()
+    state:save("Response", "[target=humanoid] [reaction=friendly] [social=guild] Known {target}\nPlain {target}",
+        { respondsTo = "greeting", replyMode = "prompt" })
+    state:receive()
+    equal(#state.prompt.choices, 2); equal(state.prompt.choices[1], "Known Borin")
+    state.RPG.interactions:Finish(state.prompt)
+    state:advance(6)
+    state.target.first, state.target.surname = "Unrelated", "Target"
+    state:receive(2)
+    equal(#state.prompt.choices, 1); equal(state.prompt.choices[1], "Plain Borin Stone")
+end)
+
+test("one response book is selected with Character precedence and alphabetical ordering", function()
+    local state = fixture()
+    state:save("A", "Global A", { respondsTo = "greeting", replyMode = "auto" })
+    state:save("Z", "Character Z", { scope = "character", respondsTo = "greeting", replyMode = "auto" })
+    state:receive(); equal(#state.speech, 1); equal(state.speech[1].text, "Character Z")
+    state.RPG.DeleteBook("Z", "character")
+    state:save("a", "Ignored override", { scope = "character", respondsTo = "greeting", replyMode = "ignore" })
+    state:advance(6); state:receive(2); equal(#state.speech, 1)
+    state:save("B", "Global B", { respondsTo = "greeting", replyMode = "auto" })
+    state:advance(6); state:receive(3); equal(state.speech[2].text, "Global B")
+end)
+
+test("prompts expire, reject stale selections and maintain a bounded queue", function()
+    local state = fixture()
+    state:responder("prompt")
+    state:receive()
+    local old = state.prompt
+    for index = 2, 9 do
+        state:advance(1)
+        state:receive(index, "greeting", "SAY", "Peer " .. index)
+    end
+    equal(#state.RPG.interactions.queue, 5)
+    state.RPG.interactions:Finish(old)
+    local nextRequest = state.prompt
+    state.RPG.interactions:Reply(old, old.choices[1]); equal(#state.speech, 0)
+    state.RPG.interactions:Finish(old); equal(state.prompt, nextRequest)
+    state:advance(60)
+    equal(#state.RPG.interactions.queue, 0); equal(state.prompt, nil)
+    state.RPG.interactions:Reply(nextRequest, nextRequest.choices[1]); equal(#state.speech, 0)
+end)
+
+test("editing, deleting or moving a response book invalidates an existing prompt", function()
+    for _, change in ipairs({ "edit", "delete", "move", "ignore" }) do
+        local state = fixture()
+        state:responder("prompt"); state:receive()
+        local request = assert(state.prompt)
+        if change == "edit" then assert(state.RPG.SaveBook("Response", "Response", 100, "New line", 0, "global"))
+        elseif change == "delete" then state.RPG.DeleteBook("Response", "global")
+        elseif change == "move" then state.RPG.MoveBook("Response", "global", "character")
+        else state.RPG.db.books.Response.replyMode = "ignore" end
+        equal(state.RPG.interactions:Reply(request, request.choices[1]), "stale")
+        equal(#state.speech, 0); equal(state.prompt, nil)
+    end
+end)
+
+test("social registration failures leave ordinary phrasebooks usable", function()
+    local state = fixture({ registration = 2 })
+    equal(state.RPG.interactions, nil)
+    state:save("Ordinary", "Hello")
+    -- WoW supplies an edit box as the second slash callback argument.
+    SlashCmdList.RPGPHRASEBOOKS('say "Ordinary"', {})
+    equal(state.speech[1].text, "Hello")
+end)
+
+print(passed .. " interaction tests passed.")

@@ -29,6 +29,13 @@ malformed or restricted input, API failures, and development/release logging.
 Packaging checks verify that release ZIPs disable comms debugging without
 changing the development source.
 
+Interaction checks cover category migration and transfers, confirmed-chat-only
+notifications to captured targets, all three reply modes, exact prompted line
+selection, automatic-send rejection fallback, sender context and scope precedence,
+cooldowns, location suppression, stale prompts, bounded queues, malformed/secret
+packets, rate limits, and preventing reply loops. UI checks also cover isolated
+category setting drafts and scrolling a 1,000-line reply prompt with five rows.
+
 ```text
 npm install
 npm test
@@ -74,7 +81,44 @@ The repository's `Build.lua` enables private comms diagnostics. The install
 helper copies that development configuration into the local client. Release
 packaging changes only `RPG.CommsDebug` to `false` inside the ZIP and verifies the
 resulting bytes while preserving the development source. This flag is separate
-from the saved **Show debug rolls in chat** option. No schema migration is needed.
+from the saved `debugRolls` setting. **Show debug rolls and addon messages** also
+enables packet diagnostics when the build flag is off. Both version and social
+communications use this combined debug gate. No schema migration is needed.
+
+### Categorized interactions
+
+`Interactions.lua` registers a separate `RPGSocial` prefix. It sends
+`I1|<server-time>-<sequence>|<category>|<SAY-or-WHISPER>` through addon WHISPER to
+the captured player target only after a matching ordinary chat echo confirms
+the initiating phrase. No phrase text or response books are transferred. The
+sender's address comes from the addon event, not its payload. Sequence numbers
+start from the session's monotonic milliseconds to avoid reusing IDs on reload.
+
+The recipient selects one configured response book (Character first, then
+alphabetical; same-name overrides apply). Ignore stays silent. Prompt lists its
+eligible expanded lines; Auto randomly chooses one and falls back to Prompt on
+a detected chat API rejection. Chance is checked on receipt only; selecting a
+line revalidates the book, exact line, cooldowns and location. Responses pass
+through the ordinary chat/confirmation pipeline with an `isReply` marker that
+prevents further category notifications. There are no automatic send retries.
+
+Sender names come from the addon event. Other conditions are captured only when
+the selected player's full address matches that sender. Unknown sender data
+never inherits an unrelated target's conditions. A response retains its sender,
+context and original delivery after target changes. Changing, deleting, renaming
+or moving its book invalidates the prompt. Prompts last 60 seconds and queue at
+most five interactions. Send and receive paths each enforce a one-second global
+spacing and five seconds per peer, even for Always active books. Dedupe/rate
+maps expire after 60 seconds and admit at most 100 entries each.
+
+Self-addressed notifications are supported through the same addon WHISPER route.
+The reply marker and dedupe still stop loops. Social diagnostics log received
+`RPGSocial` packets before response filtering, outgoing payloads and API result
+names/codes, matching books, prompts and reply outcomes. Skips identify malformed
+or restricted input, cooldowns, chance misses, missing sender conditions, Ignore,
+missing books and rate limits. Payloads escape chat markup and redact restricted
+values. Unconfirmed categorized speech logs WAIT, then a diagnostic after ten
+seconds without a readable echo; no notification is fabricated or retried.
 
 ### Target identity and conditions
 
@@ -98,7 +142,7 @@ The add-on checks the current location with [Forever's `IsInInstance()` API](htt
 
 ### Saved-data upgrades
 
-The saved schema is version 5. Legacy phrase strings migrate to unrestricted phrase records without interpreting their text as tags, preserving literal leading brackets and backslashes. Reaction and social restrictions use optional fields and require no additional schema migration.
+The saved schema is version 6. Legacy phrase strings migrate to unrestricted phrase records without interpreting their text as tags, preserving literal leading brackets and backslashes. Reaction and social restrictions use optional fields. Version 6 adds book-level `category`, `respondsTo`, and `replyMode`, defaulting to `none`, `none`, and `ignore` in both scopes. Existing whole-book imports remain valid; optional `category`, `responds-to`, and `reply-mode` headers preserve these settings on export/import.
 
 New books default to off. The old **Ignore shared cooldown** checkmark migrates to **Always active** in both Global and Character books; checked books bypass chance and both cooldown waits. Explicit new settings, including off, survive subsequent loads. The flag follows renames and moves and has the same Save and unsaved-draft behavior as other book fields.
 
@@ -138,7 +182,7 @@ Sources: [Forever's Blizzard chat API definitions](https://github.com/Gethe/wow-
 8. `/reload` and check that saved edits and deletions persist.
 9. Enable **Disable announcements in battlegrounds and arenas**, use a 100% Test book, and enter a battleground (or arena, if available). Press the spell macro: it should still cast, with no RPG announcement or chat-restriction warning. `/rpg preview "Test"` should still print privately. Check during preparation as well as during the match.
 10. Leave the PvP instance and press the macro again: announcements should resume where the client permits addon chat, without any queued phrases. `/reload` and confirm that the checkbox and your phrasebooks are preserved. Unchecking the option should restore the usual announcement behavior in PvP, subject to the client's chat restrictions.
-11. Enable **Show debug rolls in chat (only you)** and use macros for books with different chances. Check the private output names the correct book and saved chance, and shows PASS only when the roll is below that chance. A 0% book should report no roll, a 100% book should pass, and PvP suppression should report a skip without rolling. Turn debugging off to stop the diagnostics. `/reload` and check that the toggle is preserved.
+11. Enable **Show debug rolls and addon messages (only you)** and use macros for books with different chances. Check the private output names the correct book and saved chance, and shows PASS only when the roll is below that chance. A 0% book should report no roll, a 100% book should pass, and PvP suppression should report a skip without rolling. Turn debugging off to stop roll diagnostics; development builds retain packet logs by default. `/reload` and check that the toggle is preserved.
 12. With two 100% books and debugging enabled, set the shared cooldown to 10 seconds and the first book's cooldown to 30 seconds. Confirm a phrase appears in your own SAY, then press both macros repeatedly. Debugging should report cooldown skips, the other book should become eligible after 10 seconds, and the first should remain blocked until 30 seconds after its last confirmed message. Spell casts should continue throughout. Private previews should not reset either timer.
 13. Use `/rpg status` to check the last confirmed message, then `/reload` while a cooldown is active and verify that it is retained. Test a blocked send: it must not overwrite the last-success record. Set both cooldowns back to 0 to restore unrestricted rolling. Confirm all echo tracking in the actual client; automated mocks cannot establish chat delivery.
 14. Enable **Disable announcements in dungeon instances** and enter a dungeon with a 100% Test book. Press the spell macro: it should still cast while RPG skips announcements and rolls. Debugging should explain the dungeon skip; with debugging off the skip should be silent. Verify that private previews and editing still work, cooldown history is unchanged by skipped attempts, `/reload` preserves the checkbox, and announcements resume on subsequent macro presses after leaving. Raids should retain the usual behavior.
@@ -157,6 +201,13 @@ For Lua diagnostics, use `/console scriptErrors 1`, then `/reload`. Disable that
 
 For social tags, create a 100% test book using the [guild/recent-ally examples](USER_GUIDE.md#guildmates-and-recent-allies). Check editor Preview, `/rpg preview`, and `/rpg say` against a guildmate, a player listed in Recent Allies, an unfamiliar player, an NPC, and no target. Confirm `[social=guild,recent-group]` accepts either relationship, combined type/reaction tags still apply, and Always active does not bypass social conditions. Copy, move between scopes, and `/reload` to check that tags survive. Check that unavailable Recent Allies data skips its lines while guild and plain lines still work. Verify these API results in the running client; automated mocks cannot establish its data availability.
 
+To verify startup summaries in game, the first startup of each version should
+append `RPG.ReleaseSummary` from `Build.lua` to the version line. `/reload`,
+restart the client, and switch characters on the same account:
+that version's summary should not repeat. A new TOC version should show its
+summary once; returning to an already seen version should show only its version.
+The account-wide `RPGPhrasebooksDB.seenReleaseSummaries` records this history.
+
 To verify version communication in game, use several copies that support this
 protocol, with different TOC versions, in a guild or group. Login or `/reload`
 and inspect private `Comms OUT` and `Comms IN` diagnostics for announcements and
@@ -165,6 +216,22 @@ hearing an equal or newer reply, group changes discard pending sends, and only
 one update notice appears privately. Test guild and group audiences separately,
 including chat restrictions. For a candidate release ZIP, verify comms debugging
 is off while the startup banner and update notice remain available.
+
+To verify categorized interactions, use two copies of this development build.
+Give the first player's book Category Greeting and the second player's book
+Responds to Greeting, Reply mode Prompt, chance 100, and several plain or
+`{target}` lines. Save both books. Target the second player and invoke Say;
+confirm the ordinary line arrives before the private greeting notice and reply
+choices. Change the recipient's target before selecting a line; it must still
+refer to the original sender. Repeat with Whisper and verify the reply's full
+address. Test Auto, blocked-auto fallback, Ignore, suppression, chance/cooldown
+settings, sender-only conditions, dismissal and expiry, and ensure categorized
+response books cannot start loops. Actual addon WHISPER routing, chat echoes,
+automatic chat restrictions and native prompt layout require this client check.
+Also target yourself with an active matching response book to test the actual
+WHISPER loopback. With debugging enabled, check Social OUT/IN, matching-book and
+skip diagnostics. A self-reply must produce no second category packet. Repeat
+with a release build and its debug option off/on to verify the log toggle.
 
 ## Release packaging
 

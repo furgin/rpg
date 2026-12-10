@@ -849,4 +849,62 @@ test("Say and Whisper macro choices survive scoped moves and renames without cha
     equal(RPG.character.books.Renamed.delivery, nil)
 end)
 
+test("category and reply selectors isolate drafts, survive Save and round trip through the transfer dialog", function()
+    fixture()
+    local function choose(key, caption)
+        frame.fields[key].scripts.OnClick(frame.fields[key]); click(caption)
+    end
+    click("Book settings")
+    equal(frame.fields.category:GetValue(), "none")
+    equal(frame.fields.respondsTo:GetValue(), "none")
+    equal(frame.fields.replyMode:GetValue(), "ignore")
+    choose("category", "Greeting"); choose("respondsTo", "Greeting"); choose("replyMode", "Prompt")
+    click("Cancel")
+    equal(frame.settings.category, "none"); equal(frame.dirty, false)
+    click("Book settings")
+    equal(frame.fields.category:GetValue(), "none")
+    choose("category", "Thanks"); choose("respondsTo", "Greeting"); choose("replyMode", "Prompt")
+    click("Apply")
+    equal(frame.settings.category, "thanks"); equal(frame.settings.replyMode, "prompt")
+    equal(RPG.db.books.Greeting.replyMode, "ignore")
+    click("Export")
+    local exported = frame.transfer.textInput:GetText()
+    assert(exported:find("category: thanks\nresponds-to: greeting\nreply-mode: prompt", 1, true))
+    frame.transfer:Hide(); click("Save")
+    equal(RPG.db.books.Greeting.replyMode, "prompt")
+    importText(exported)
+    equal(frame.selected, "Greeting (1)")
+    equal(RPG.db.books["Greeting (1)"].category, "thanks")
+    equal(RPG.db.books["Greeting (1)"].respondsTo, "greeting")
+    equal(RPG.db.books["Greeting (1)"].replyMode, "prompt")
+    fixture(RPG.db)
+    equal(frame.settings.category, "thanks"); equal(frame.settings.replyMode, "prompt")
+end)
+
+test("reply prompt shows exact choices, scrolls large books and dismisses without speaking", function()
+    fixture()
+    local request = { sender = "Borin Stone", name = "Responses", category = "greeting", channel = "SAY", choices = {} }
+    for index = 1, 1000 do request.choices[index] = "Reply " .. index end
+    local chosen, dismissed
+    RPG.interactions = {
+        Reply = function(_, active, phrase) equal(active, request); chosen = phrase; RPG.ShowReplyPrompt(nil) end,
+        Finish = function(_, active) dismissed = active end,
+    }
+    RPG.ShowReplyPrompt(request)
+    local reply
+    for _, item in ipairs(widgets) do if item.name == "RPGReplyFrame" then reply = item end end
+    assert(reply and reply:IsShown())
+    equal(reply.heading:GetText(), "Borin Stone sent you a greeting.")
+    assert(reply.help:GetText():find("say aloud", 1, true))
+    equal(#reply.rows, 5)
+    reply.scroll:SetVerticalScroll(999 * 60)
+    click("Reply 1000"); equal(chosen, "Reply 1000"); equal(reply:IsShown(), false)
+    equal(dismissed, nil)
+    RPG.ShowReplyPrompt(request)
+    click("Dismiss"); equal(dismissed, request)
+    equal(reply:IsShown(), false)
+    equal(#reply.rows, 5)
+    RPG.interactions = nil
+end)
+
 print(passed .. " UI tests passed.")

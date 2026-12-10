@@ -365,7 +365,7 @@ local function createUI()
     button(frame, "Add phrase", 760, -124, 120, function() openPhrase(nil) end)
 
     local deleteButton, deleteBookButton, moveButton, loadBook, refreshBooks
-    local bookDialog = dialog("Book settings", 480, 320)
+    local bookDialog = dialog("Book settings", 480, 470)
     frame.bookDialog = bookDialog
     local bookPanel = bookDialog.panel
     label(bookPanel, "Name", 24, -58)
@@ -387,8 +387,45 @@ local function createUI()
         end
     end
     alwaysActive = check(bookPanel, "Always active (bypass chance and cooldowns)", 18, -116, refreshChanceFields)
-    local bookStatus = label(bookPanel, "", 24, -222, 430, 46, "GameFontHighlightSmall")
+    local bookStatus = label(bookPanel, "", 24, -356, 430, 62, "GameFontHighlightSmall")
     frame.fields = { name = nameInput, chance = chanceInput, cooldown = cooldownInput, alwaysActive = alwaysActive }
+    local selectors = {}
+    local function bookChoice(key, caption, choices, y)
+        label(bookPanel, caption, 24, y - 7, 140)
+        local selector, flyout
+        selector = button(bookPanel, "", 172, y, 278, function()
+            if flyout:IsShown() then flyout:Hide(); return end
+            if bookDialog.flyout then bookDialog.flyout:Hide() end
+            bookDialog.flyout = flyout
+            flyout:Show()
+        end)
+        flyout = CreateFrame("Frame", nil, bookDialog, "BackdropTemplate")
+        flyout:SetSize(278, #choices * 28 + 12)
+        flyout:SetPoint("TOPLEFT", selector, "BOTTOMLEFT", 0, -2)
+        flyout:SetFrameLevel(bookPanel:GetFrameLevel() + 20)
+        flyout:EnableMouse(true)
+        flyout:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 32, edgeSize = 16,
+            insets = { left = 4, right = 4, top = 4, bottom = 4 } })
+        function selector:SetValue(value)
+            self.value = value
+            for _, option in ipairs(choices) do if option.value == value then self:SetText(option.label); return end end
+        end
+        function selector:GetValue() return self.value end
+        for index, option in ipairs(choices) do
+            local value = option.value
+            button(flyout, option.label, 6, -6 - (index - 1) * 28, 266, function()
+                selector:SetValue(value); flyout:Hide()
+            end)
+        end
+        flyout:Hide()
+        selectors[#selectors + 1] = flyout
+        frame.fields[key] = selector
+        return selector
+    end
+    local category = bookChoice("category", "Category", RPG.Categories, -224)
+    local respondsTo = bookChoice("respondsTo", "Responds to", RPG.Categories, -266)
+    local replyMode = bookChoice("replyMode", "Reply mode", RPG.ReplyModes, -308)
     bookDialog.status = bookStatus
     local function openBookSettings(creating)
         bookDialog.creating = creating
@@ -397,25 +434,33 @@ local function createUI()
         chanceInput:SetText(tostring(settings.chance))
         cooldownInput:SetText(tostring(settings.cooldownSeconds))
         alwaysActive:SetChecked(settings.alwaysActive)
+        category:SetValue(settings.category or "none")
+        respondsTo:SetValue(settings.respondsTo or "none")
+        replyMode:SetValue(settings.replyMode or "ignore")
         refreshChanceFields()
         bookDialog.title:SetText(creating and "New phrasebook" or "Book settings")
         deleteButton:SetShown(not creating and frame.selected ~= nil)
-        bookStatus:SetText("Apply updates the draft. Phrase conditions always apply, including in Always active books.")
+        bookStatus:SetText("Category notifies your selected player. Responds to matches incoming categories. Auto picks a reply; Prompt lets you choose; Ignore does nothing.")
         showDialog(bookDialog)
         nameInput:SetFocus()
     end
-    button(bookPanel, "Apply", 236, -280, 100, function()
-        local valid, err, name = RPG.BuildBook(nameInput:GetText(), chanceInput:GetText(), "Settings validation", cooldownInput:GetText(), alwaysActive:GetChecked() and true or false)
+    button(bookPanel, "Apply", 236, -430, 100, function()
+        local interaction = { category = category:GetValue(), respondsTo = respondsTo:GetValue(), replyMode = replyMode:GetValue() }
+        local valid, err, name = RPG.BuildBook(nameInput:GetText(), chanceInput:GetText(), "Settings validation", cooldownInput:GetText(), alwaysActive:GetChecked() and true or false, interaction)
         if not valid then bookStatus:SetText(err); return end
         local existing = RPG.FindBook(name, frame.scope)
         if existing and (bookDialog.creating or existing ~= frame.selected) then bookStatus:SetText("A phrasebook with that name already exists."); return end
         if bookDialog.creating then loadBook(nil) end
-        frame.settings = { name = name, chance = valid.chance, cooldownSeconds = valid.cooldownSeconds, alwaysActive = valid.alwaysActive }
+        frame.settings = { name = name, chance = valid.chance, cooldownSeconds = valid.cooldownSeconds, alwaysActive = valid.alwaysActive,
+            category = valid.category, respondsTo = valid.respondsTo, replyMode = valid.replyMode }
         bookDialog:Hide()
         dirty()
     end)
-    button(bookPanel, "Cancel", 346, -280, 110, function() bookDialog:Hide() end)
-    bookDialog:SetScript("OnHide", function() nameInput:ClearFocus(); chanceInput:ClearFocus(); cooldownInput:ClearFocus() end)
+    button(bookPanel, "Cancel", 346, -430, 110, function() bookDialog:Hide() end)
+    bookDialog:SetScript("OnHide", function()
+        nameInput:ClearFocus(); chanceInput:ClearFocus(); cooldownInput:ClearFocus()
+        for _, flyout in ipairs(selectors) do flyout:Hide() end
+    end)
     button(frame, "Book settings", 700, -68, 180, function() openBookSettings(false) end)
     local macroInput = input(frame, 248, -542, 610)
     frame.fields.macro = macroInput
@@ -439,7 +484,8 @@ local function createUI()
         local valid, err
         if book then valid, err = RPG.FormatPhrases(book.phrases) end
         frame.phrases = book and valid and RPG.CopyPhrases(book.phrases) or {}
-        frame.settings = { name = name or "", chance = book and book.chance or 5, cooldownSeconds = book and book.cooldownSeconds or 0, alwaysActive = book and book.alwaysActive == true or false }
+        frame.settings = { name = name or "", chance = book and book.chance or 5, cooldownSeconds = book and book.cooldownSeconds or 0, alwaysActive = book and book.alwaysActive == true or false,
+            category = book and book.category or "none", respondsTo = book and book.respondsTo or "none", replyMode = book and book.replyMode or "ignore" }
         refreshMacro()
         moveButton:SetEnabled(name ~= nil)
         deleteBookButton:SetEnabled(name ~= nil)
@@ -485,7 +531,7 @@ local function createUI()
         local text, err = RPG.EditorPhraseText(frame.phrases)
         if not text then status:SetText(err); return end
         local settings, oldName, index = frame.settings, frame.selected, frame.phraseIndex
-        local name, saveError = RPG.SaveBook(oldName, settings.name, settings.chance, text, settings.cooldownSeconds, frame.scope, settings.alwaysActive)
+        local name, saveError = RPG.SaveBook(oldName, settings.name, settings.chance, text, settings.cooldownSeconds, frame.scope, settings.alwaysActive, settings)
         if not name then status:SetText(saveError); return end
         refreshBooks(); loadBook(name); selectPhrase(index)
         status:SetText(oldName and oldName ~= name and "Saved. Update macros that used the previous name." or "Saved.")
@@ -494,7 +540,7 @@ local function createUI()
         local text, err = RPG.EditorPhraseText(frame.phrases)
         if not text then status:SetText(err); return end
         local settings = frame.settings
-        local book, bookError = RPG.BuildBook(settings.name, settings.chance, text, settings.cooldownSeconds, settings.alwaysActive)
+        local book, bookError = RPG.BuildBook(settings.name, settings.chance, text, settings.cooldownSeconds, settings.alwaysActive, settings)
         if not book then status:SetText(bookError); return end
         status:SetText(RPG.PreviewBook(book) and "Preview printed privately in chat." or "No preview available; check your target and private chat.")
     end)
@@ -506,7 +552,7 @@ local function createUI()
             RPG.DeleteBook(name, scope); refreshBooks(); loadBook(RPG.BookNames(frame.scope)[1])
         end)
     end
-    deleteButton = button(bookPanel, "Delete book", 24, -280, 120, deleteSelectedBook)
+    deleteButton = button(bookPanel, "Delete book", 24, -430, 120, deleteSelectedBook)
     deleteBookButton = button(frame, "Delete phrasebook", 20, -614, 190, deleteSelectedBook)
     moveButton = button(frame, "Move to Character", 20, -578, 190, function()
         local name, scope = frame.selected, frame.scope
@@ -539,14 +585,15 @@ local function createUI()
         discardThen(function()
             local name = RPG.UniquePhrasebookName(imported.name, frame.scope)
             local saved, saveError = RPG.SaveBook(nil, name, imported.chance, text,
-                imported.cooldownSeconds, frame.scope, imported.alwaysActive)
+                imported.cooldownSeconds, frame.scope, imported.alwaysActive, imported)
             if not saved then transferStatus:SetText("Import failed: " .. saveError); return end
             refreshBooks(); loadBook(saved)
             status:SetText('Imported and saved "' .. displayText(saved) .. '".')
         end)
     end)
     local function showExport(include)
-        local book = { phrases = frame.phrases, chance = frame.settings.chance, cooldownSeconds = frame.settings.cooldownSeconds, alwaysActive = frame.settings.alwaysActive }
+        local book = { phrases = frame.phrases, chance = frame.settings.chance, cooldownSeconds = frame.settings.cooldownSeconds, alwaysActive = frame.settings.alwaysActive,
+            category = frame.settings.category, respondsTo = frame.settings.respondsTo, replyMode = frame.settings.replyMode }
         local text, err = RPG.ExportPhrasebook(frame.settings.name, book, include)
         exportText = text or ""
         transferInput:SetText(exportText)
@@ -598,7 +645,7 @@ local function createUI()
     label(optionsPanel, "These account-wide options apply immediately.", 24, -56, 480, nil, "GameFontHighlightSmall")
     local pvp = check(optionsPanel, "Disable announcements in battlegrounds and arenas", 18, -84, function(self) RPG.db.disableInPvP = self:GetChecked() and true or false end)
     local dungeon = check(optionsPanel, "Disable announcements in dungeon instances", 18, -116, function(self) RPG.db.disableInDungeons = self:GetChecked() and true or false end)
-    local debug = check(optionsPanel, "Show debug rolls in chat (only you)", 18, -148, function(self) RPG.db.debugRolls = self:GetChecked() and true or false end)
+    local debug = check(optionsPanel, "Show debug rolls and addon messages (only you)", 18, -148, function(self) RPG.db.debugRolls = self:GetChecked() and true or false end)
     label(optionsPanel, "Shared cooldown (sec)", 24, -196)
     local sharedCooldown = input(optionsPanel, 196, -188, 80)
     frame.fields.sharedCooldown = sharedCooldown
@@ -629,4 +676,69 @@ function RPG.ToggleUI()
     if not window then window = createUI()
     elseif window:IsShown() then window:Hide()
     else window:Show() end
+end
+
+local replyWindow
+function RPG.ShowReplyPrompt(request)
+    if not request and not replyWindow then return end
+    if not replyWindow then
+        local frame = CreateFrame("Frame", "RPGReplyFrame", UIParent, "BasicFrameTemplateWithInset")
+        replyWindow = frame
+        frame:SetSize(560, 380)
+        frame:SetScale(math.min(1, (UIParent:GetWidth() - 32) / 560, (UIParent:GetHeight() - 32) / 380))
+        frame:SetPoint("CENTER", 0, 100)
+        frame:SetFrameStrata("DIALOG")
+        frame:SetClampedToScreen(true)
+        frame.TitleText:SetText("Roleplay reply")
+        table.insert(UISpecialFrames, "RPGReplyFrame")
+        frame.heading = label(frame, "", 20, -42, 520, 44, "GameFontHighlight")
+        frame.help = label(frame, "", 20, -88, 520, 36, "GameFontHighlightSmall")
+        local scroll, content = scrollPanel(frame, 20, -132, 520, 192)
+        local rows, height = {}, 60
+        local function refresh()
+            local current = frame.request
+            local choices = current and current.choices or {}
+            content:SetHeight(math.max(1, #choices * height))
+            local first = math.floor(scroll:GetVerticalScroll() / height) + 1
+            for slot = 1, 5 do
+                local index, row = first + slot - 1, rows[slot]
+                if choices[index] then
+                    if not row then
+                        row = button(content, "", 0, 0, 486, function(self)
+                            local active = frame.request
+                            if active and RPG.interactions then
+                                RPG.interactions:Reply(active, active.choices[self.phraseIndex])
+                            end
+                        end)
+                        row:SetHeight(height - 4)
+                        local caption = row:GetFontString()
+                        caption:SetWidth(458); caption:SetWordWrap(true)
+                        rows[slot] = row
+                    end
+                    row.phraseIndex = index
+                    row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -(index - 1) * height)
+                    row:SetText(displayText(choices[index]))
+                    row:Show()
+                elseif row then row:Hide() end
+            end
+            scroll:UpdateScrollChildRect()
+        end
+        scroll:HookScript("OnVerticalScroll", refresh)
+        frame.refresh, frame.scroll, frame.rows = refresh, scroll, rows
+        button(frame, "Dismiss", 420, -340, 120, function() frame:Hide() end)
+        frame:SetScript("OnHide", function()
+            local previous = frame.request
+            frame.request = nil
+            if previous and RPG.interactions then RPG.interactions:Finish(previous) end
+        end)
+    end
+    local frame = replyWindow
+    frame.request = request
+    if not request then frame:Hide(); return end
+    frame.heading:SetText(RPG.InteractionNotice(displayText(request.sender), request.category))
+    frame.help:SetText('Choose a line from "' .. displayText(request.name) .. '" to '
+        .. (request.channel == "WHISPER" and "whisper back." or "say aloud.") .. " Choices expire after 60 seconds.")
+    frame.scroll:SetVerticalScroll(0)
+    frame.refresh()
+    frame:Show()
 end

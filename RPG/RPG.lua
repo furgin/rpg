@@ -8,6 +8,7 @@ local lastChatWarning
 -- These entries only match server echoes; they never schedule or resend chat.
 local pendingSays = {}
 local confirmationWindow = 10
+local interactions
 
 function RPG.UpdatePendingBook(oldName, oldScope, newName, newScope)
     for _, attempt in ipairs(pendingSays) do
@@ -72,17 +73,19 @@ local function confirmMessage(message, channel, guid, recipient)
     for index, attempt in ipairs(pendingSays) do
         if attempt.channel == channel and attempt.phrase == message
             and (channel == "SAY" or attempt.recipient:lower() == recipient:lower()) then
+            attempt.confirmed = true
             table.remove(pendingSays, index)
             RPG.RecordSay(attempt.name, attempt.phrase, GetServerTime(), clockNow, attempt.scope, channel, attempt.recipient)
             if RPG.db.debugRolls then
                 RPG.Print('Debug ["' .. attempt.name .. '"]: /' .. (channel == "WHISPER" and "whisper" or "say") .. ' confirmed; last-message timestamp saved.')
             end
+            if interactions then interactions:Confirmed(attempt) end
             return
         end
     end
 end
 
-function RPG.HandleCommand(text)
+function RPG.HandleCommand(text, response)
     local command, name, scope = RPG.ParseCommand(text)
     if not command then RPG.Print(name); return end
     if command == "ui" then RPG.ToggleUI(); return end
@@ -129,13 +132,14 @@ function RPG.HandleCommand(text)
         return
     end
     local key, book, bookScope = RPG.FindBook(name, scope)
+    if response and book ~= response.book then return "stale" end
     local alwaysActive = type(book) == "table" and book.alwaysActive == true
     if command ~= "preview" and RPG.db.disableInPvP
         and (C_PvP.IsBattleground() or C_PvP.IsArena()) then
         if RPG.db.debugRolls then
             RPG.Print('Debug ["' .. name .. '"]: SKIPPED (PvP; no roll).')
         end
-        return
+        return "suppressed"
     end
     if command ~= "preview" and RPG.db.disableInDungeons then
         local inInstance, instanceType = IsInInstance()
@@ -143,7 +147,7 @@ function RPG.HandleCommand(text)
             if RPG.db.debugRolls then
                 RPG.Print('Debug ["' .. name .. '"]: SKIPPED (dungeon instance; no roll).')
             end
-            return
+            return "suppressed"
         end
     end
     if not book then RPG.Print('No phrasebook named "' .. name .. '". Use /rpg to create it.'); return end
@@ -154,10 +158,10 @@ function RPG.HandleCommand(text)
     local channel = command == "whisper" and "WHISPER" or "SAY"
     local target
     if channel == "WHISPER" then
-        target = RPG.WhisperTarget()
+        target = response and { name = response.context.name, recipient = response.sender } or RPG.WhisperTarget()
         if not target then
             chatWarning("Whisper skipped: target a player whose full character name is readable.")
-            return
+            return "nomatch"
         end
     end
     local clockNow = GetTime()
@@ -166,7 +170,7 @@ function RPG.HandleCommand(text)
         if RPG.db.debugRolls then
             RPG.Print(string.format('Debug ["%s"]: SKIPPED (%s cooldown: %.2fs remaining; no roll).', key, limit, seconds))
         end
-        return
+        return "cooldown"
     end
     prunePending(clockNow)
     local bookCooldown = type(book) == "table" and book.cooldownSeconds or 0
@@ -176,18 +180,30 @@ function RPG.HandleCommand(text)
         -- Once it returns, an always active book may send again without its echo.
         if sameBook and attempt.inFlight then
             if RPG.db.debugRolls then RPG.Print('Debug ["' .. key .. '"]: SKIPPED (send already in progress; no roll).') end
-            return
+            return "cooldown"
         end
         if not alwaysActive and (RPG.db.cooldownSeconds > 0 or (sameBook and (bookCooldown or 0) > 0)) then
             if RPG.db.debugRolls then
                 RPG.Print('Debug ["' .. key .. '"]: SKIPPED (waiting for /' .. (attempt.channel == "WHISPER" and "whisper" or "say") .. ' confirmation; no roll).')
             end
-            return
+            return "cooldown"
         end
     end
-    local phrase, result, roll = RPG.Roll(book, nil,
-        RPG.TargetCreatureType(), target and target.name or RPG.TargetName(), RPG.TargetReaction(), RPG.TargetSocial())
-    if RPG.db.debugRolls and result ~= "invalid" then
+    local categoryTarget
+    if not response and book.category and book.category ~= "none" then categoryTarget = target or RPG.WhisperTarget() end
+    local phrase, result, roll
+    if response then
+        local context = response.context
+        local eligible = RPG.EligiblePhrases(book, context.creatureType, context.name, context.reaction, context.social)
+        for _, candidate in ipairs(eligible or {}) do
+            if candidate == response.phrase then phrase, result = candidate, "hit"; break end
+        end
+        result = result or "nomatch"
+    else
+        phrase, result, roll = RPG.Roll(book, nil,
+            RPG.TargetCreatureType(), (target or categoryTarget) and (target or categoryTarget).name or RPG.TargetName(), RPG.TargetReaction(), RPG.TargetSocial())
+    end
+    if not response and RPG.db.debugRolls and result ~= "invalid" then
         if alwaysActive then
             RPG.Print('Debug ["' .. key .. '"]: ALWAYS ACTIVE (chance and cooldowns bypassed; target conditions still apply; no chance roll).')
         elseif roll == nil then
@@ -204,20 +220,25 @@ function RPG.HandleCommand(text)
     end
     if phrase then
         local attempt = { name = key, scope = bookScope, phrase = phrase, channel = channel,
-            recipient = target and target.recipient, started = clockNow, inFlight = true }
+            recipient = target and target.recipient, started = clockNow, inFlight = true,
+            category = book.category, categoryTarget = categoryTarget, isReply = response ~= nil }
         pendingSays[#pendingSays + 1] = attempt -- Install before a possible synchronous echo.
         local accepted = speak(phrase, channel, attempt.recipient)
         attempt.inFlight = false
         if accepted then
             RPG.RecordAttempt(attempt.name, GetServerTime(), GetTime(), attempt.scope)
+            if interactions then interactions:Attempted(attempt) end
+            return "sent"
         else
             for index = #pendingSays, 1, -1 do
                 if pendingSays[index] == attempt then table.remove(pendingSays, index); break end
             end
+            return "chat-rejected"
         end
     elseif result == "invalid" then
         RPG.Print('Phrasebook "' .. key .. '" needs editing. Use /rpg.')
     end
+    return result
 end
 
 local events = CreateFrame("Frame")
@@ -225,6 +246,7 @@ local versionCheck
 events:RegisterEvent("ADDON_LOADED")
 events:SetScript("OnEvent", function(self, event, ...)
     if versionCheck then versionCheck:OnEvent(event, ...) end
+    if interactions then interactions:OnEvent(event, ...) end
     if event == "CHAT_MSG_SAY" then
         local message = ...
         confirmMessage(message, "SAY", select(12, ...))
@@ -239,13 +261,21 @@ events:SetScript("OnEvent", function(self, event, ...)
     RPGPhrasebooksDB = RPG.Initialize(RPGPhrasebooksDB, RPGPhrasebooksCharacterDB)
     RPGPhrasebooksCharacterDB = RPG.character
     SLASH_RPGPHRASEBOOKS1 = "/rpg"
-    SlashCmdList.RPGPHRASEBOOKS = RPG.HandleCommand
+    SlashCmdList.RPGPHRASEBOOKS = function(text) return RPG.HandleCommand(text) end
     self:RegisterEvent("CHAT_MSG_SAY")
     self:RegisterEvent("CHAT_MSG_WHISPER_INFORM")
     self:UnregisterEvent("ADDON_LOADED")
     local version = C_AddOns.GetAddOnMetadata(addonName, "Version") or "unknown"
-    DEFAULT_CHAT_FRAME:AddMessage("|cff3399ffRPG Phrasebooks:|r |cffffffff" .. version .. "|r")
+    local startup = "|cff3399ffRPG Phrasebooks:|r |cffffffff" .. version .. "|r"
+    local summary = RPG.ReleaseSummary
+    local showSummary = version ~= "unknown" and type(summary) == "string" and summary ~= ""
+        and RPG.db.seenReleaseSummaries[version] ~= true
+    if showSummary then startup = startup .. " - " .. summary end
+    DEFAULT_CHAT_FRAME:AddMessage(startup)
+    if showSummary then RPG.db.seenReleaseSummaries[version] = true end
     versionCheck = RPG.CreateVersionCheck(version)
+    if RPG.CreateInteractions then interactions = RPG.CreateInteractions(); RPG.interactions = interactions end
+    if interactions then self:RegisterEvent("CHAT_MSG_ADDON") end
     if versionCheck then
         for _, eventName in ipairs({ "PLAYER_ENTERING_WORLD", "GROUP_JOINED", "GROUP_LEFT",
             "GROUP_ROSTER_UPDATE", "PLAYER_GUILD_UPDATE", "CHAT_MSG_ADDON" }) do

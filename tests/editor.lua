@@ -136,4 +136,24 @@ test("a thousand externally generated phrases survive whole-book and plain-list 
     equal(#assert(RPG.ImportPhrasebook(source)).phrases, 1000)
 end)
 
+test("social settings round trip without changing legacy whole-book exports", function()
+    for _, mode in ipairs({ "auto", "prompt", "ignore" }) do
+        local book = assert(RPG.BuildBook("Response", 100, "Hello, {target}!", 10, false,
+            { category = "thanks", respondsTo = "greeting", replyMode = mode }))
+        local exported = assert(RPG.ExportPhrasebook("Response", book, true))
+        assert(exported:find("category: thanks\nresponds-to: greeting\nreply-mode: " .. mode, 1, true))
+        local imported = assert(RPG.ImportPhrasebook(exported))
+        equal(imported.category, "thanks"); equal(imported.respondsTo, "greeting"); equal(imported.replyMode, mode)
+        equal(RPG.ExportPhrasebook(imported.name, imported, true), exported)
+    end
+    local legacy = "# RPG Phrasebook 1\nname: Old\nchance: 100\ncooldown: 0\nalways-active: false\n\nHello"
+    local imported = assert(RPG.ImportPhrasebook(legacy))
+    equal(imported.category, "none"); equal(imported.respondsTo, "none"); equal(imported.replyMode, "ignore")
+    equal(RPG.ExportPhrasebook(imported.name, imported, true), legacy)
+    for _, metadata in ipairs({ "category: unknown", "responds-to: greetings", "reply-mode: always",
+        "category: greeting\ncategory: thanks" }) do
+        equal(RPG.ImportPhrasebook(legacy:gsub("\n\n", "\n" .. metadata .. "\n\n")), nil)
+    end
+end)
+
 print(passed .. " editor tests passed.")

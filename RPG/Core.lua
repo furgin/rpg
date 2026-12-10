@@ -5,6 +5,52 @@ local function trim(value)
 end
 RPG.Trim = trim
 
+function RPG.CommsDebugEnabled()
+    return RPG.CommsDebug == true or (RPG.db ~= nil and RPG.db.debugRolls == true)
+end
+
+RPG.Categories = {
+    { value = "none", label = "None" },
+    { value = "greeting", label = "Greeting" },
+    { value = "goodbye", label = "Goodbye" },
+    { value = "thanks", label = "Thanks" },
+    { value = "congratulations", label = "Congratulations" },
+}
+RPG.ReplyModes = {
+    { value = "ignore", label = "Ignore" },
+    { value = "prompt", label = "Prompt" },
+    { value = "auto", label = "Auto" },
+}
+
+local function knownChoice(choices, value)
+    if issecretvalue and issecretvalue(value) then return false end
+    for _, choice in ipairs(choices) do if choice.value == value then return true end end
+    return false
+end
+
+function RPG.InteractionSettings(settings)
+    if settings == nil then settings = {} end
+    if type(settings) ~= "table" then return nil, "Interaction settings must be a table." end
+    local category = settings.category == nil and "none" or settings.category
+    local respondsTo = settings.respondsTo == nil and "none" or settings.respondsTo
+    local replyMode = settings.replyMode == nil and "ignore" or settings.replyMode
+    if not knownChoice(RPG.Categories, category) or not knownChoice(RPG.Categories, respondsTo) then
+        return nil, "Choose a supported category: none, greeting, goodbye, thanks, or congratulations."
+    end
+    if not knownChoice(RPG.ReplyModes, replyMode) then return nil, "Reply mode must be auto, prompt, or ignore." end
+    return { category = category, respondsTo = respondsTo, replyMode = replyMode }
+end
+
+function RPG.CategoryLabel(value)
+    for _, choice in ipairs(RPG.Categories) do if choice.value == value then return choice.label end end
+    return "None"
+end
+
+function RPG.InteractionNotice(sender, category)
+    local article = (category == "thanks" or category == "congratulations") and "" or "a "
+    return sender .. " sent you " .. article .. RPG.CategoryLabel(category):lower() .. "."
+end
+
 local function validCooldown(value)
     return type(value) == "number" and value >= 0 and value <= 86400
 end
@@ -31,6 +77,7 @@ function RPG.Initialize(saved, characterSaved)
         }
     end
     if type(saved.books) ~= "table" then saved.books = {} end
+    if type(saved.seenReleaseSummaries) ~= "table" then saved.seenReleaseSummaries = {} end
     if type(saved.disableInPvP) ~= "boolean" then saved.disableInPvP = false end
     if type(saved.disableInDungeons) ~= "boolean" then saved.disableInDungeons = false end
     if type(saved.debugRolls) ~= "boolean" then saved.debugRolls = false end
@@ -44,6 +91,9 @@ function RPG.Initialize(saved, characterSaved)
                 if book.alwaysActive == nil then book.alwaysActive = book.ignoreSharedCooldown == true end
                 if type(book.alwaysActive) ~= "boolean" then book.alwaysActive = false end
                 book.ignoreSharedCooldown = nil
+                if not knownChoice(RPG.Categories, book.category) then book.category = "none" end
+                if not knownChoice(RPG.Categories, book.respondsTo) then book.respondsTo = "none" end
+                if not knownChoice(RPG.ReplyModes, book.replyMode) then book.replyMode = "ignore" end
                 RPG.MigratePhrases(book.phrases)
             end
         end
@@ -67,8 +117,8 @@ function RPG.Initialize(saved, characterSaved)
         and characterSaved.lastSharedSayAt == nil and characterSaved.lastSay then
         characterSaved.lastSharedSayAt = characterSaved.lastSay.at
     end
-    saved.version = 5
-    characterSaved.version = 5
+    saved.version = 6
+    characterSaved.version = 6
     RPG.db = saved
     RPG.character = characterSaved
     -- Monotonic timestamps are only meaningful in the current running client.
@@ -189,7 +239,7 @@ function RPG.BookNames(scope)
 end
 
 -- Validate everything before changing saved data.
-function RPG.BuildBook(name, chance, text, cooldown, alwaysActive)
+function RPG.BuildBook(name, chance, text, cooldown, alwaysActive, interaction)
     name = trim(name)
     if name == "" or #name > 64 or name:find('[%c"|]') then
         return nil, "Use a name of 1-64 bytes without double quotes, pipes, or control characters."
@@ -206,19 +256,23 @@ function RPG.BuildBook(name, chance, text, cooldown, alwaysActive)
     if alwaysActive ~= nil and type(alwaysActive) ~= "boolean" then
         return nil, "Always active must be true or false."
     end
+    local settings, interactionError = RPG.InteractionSettings(interaction)
+    if not settings then return nil, interactionError end
     local phrases, phraseError = RPG.ParsePhrases(text)
     if not phrases then return nil, phraseError end
     return { chance = chance, phrases = phrases, cooldownSeconds = seconds,
-        alwaysActive = alwaysActive == true }, nil, name
+        alwaysActive = alwaysActive == true, category = settings.category,
+        respondsTo = settings.respondsTo, replyMode = settings.replyMode }, nil, name
 end
 
-function RPG.SaveBook(oldName, name, chance, text, cooldown, scope, alwaysActive)
+function RPG.SaveBook(oldName, name, chance, text, cooldown, scope, alwaysActive, interaction)
     scope = scope or "global"
     local books = RPG.Books(scope)
     local oldBook = oldName and books[oldName]
     if cooldown == nil and type(oldBook) == "table" then cooldown = oldBook.cooldownSeconds end
     if alwaysActive == nil and type(oldBook) == "table" then alwaysActive = oldBook.alwaysActive end
-    local book, err, cleanName = RPG.BuildBook(name, chance, text, cooldown, alwaysActive)
+    if interaction == nil and type(oldBook) == "table" then interaction = oldBook end
+    local book, err, cleanName = RPG.BuildBook(name, chance, text, cooldown, alwaysActive, interaction)
     if not book then return nil, err end
     local existing = RPG.FindBook(cleanName, scope)
     if existing and existing ~= oldName then

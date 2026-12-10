@@ -57,10 +57,17 @@ function RPG.ExportPhrasebook(name, book, includeSettings)
     local text, err = RPG.EditorPhraseText(book.phrases)
     if not text then return nil, err end
     if not includeSettings then return text end
-    local valid, validationError, cleanName = RPG.BuildBook(name, book.chance, text, book.cooldownSeconds, book.alwaysActive)
+    local valid, validationError, cleanName = RPG.BuildBook(name, book.chance, text, book.cooldownSeconds, book.alwaysActive, book)
     if not valid then return nil, validationError end
-    return table.concat({ transferHeader, "name: " .. cleanName, "chance: " .. valid.chance,
-        "cooldown: " .. valid.cooldownSeconds, "always-active: " .. tostring(valid.alwaysActive), "", text }, "\n")
+    local lines = { transferHeader, "name: " .. cleanName, "chance: " .. valid.chance,
+        "cooldown: " .. valid.cooldownSeconds, "always-active: " .. tostring(valid.alwaysActive) }
+    if valid.category ~= "none" or valid.respondsTo ~= "none" or valid.replyMode ~= "ignore" then
+        lines[#lines + 1] = "category: " .. valid.category
+        lines[#lines + 1] = "responds-to: " .. valid.respondsTo
+        lines[#lines + 1] = "reply-mode: " .. valid.replyMode
+    end
+    lines[#lines + 1], lines[#lines + 2] = "", text
+    return table.concat(lines, "\n")
 end
 
 function RPG.UniquePhrasebookName(name, scope)
@@ -98,7 +105,8 @@ function RPG.ImportPhrasebook(text)
     local header, body = text:match("^(.-)\n[ \t]*\n(.*)$")
     if not header then return nil, "Separate the book settings and phrases with a blank line." end
     local metadata, headerLines = {}, 0
-    local allowed = { name = true, chance = true, cooldown = true, ["always-active"] = true }
+    local allowed = { name = true, chance = true, cooldown = true, ["always-active"] = true,
+        category = true, ["responds-to"] = true, ["reply-mode"] = true }
     for line in (header .. "\n"):gmatch("(.-)\n") do
         headerLines = headerLines + 1
         if headerLines > 1 then
@@ -114,7 +122,8 @@ function RPG.ImportPhrasebook(text)
     end
     local active = metadata["always-active"]:lower()
     if active ~= "true" and active ~= "false" then return nil, "Always active must be true or false." end
-    local book, err, name = RPG.BuildBook(metadata.name, metadata.chance, body, metadata.cooldown, active == "true")
+    local book, err, name = RPG.BuildBook(metadata.name, metadata.chance, body, metadata.cooldown, active == "true",
+        { category = metadata.category, respondsTo = metadata["responds-to"], replyMode = metadata["reply-mode"] })
     if not book then
         err = err:gsub("^Line (%d+):", function(line) return "Line " .. (tonumber(line) + headerLines + leadingLines + 1) .. ":" end)
         return nil, err

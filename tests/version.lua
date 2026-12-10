@@ -17,7 +17,8 @@ local function fixture(options)
     local RPG = {}
     for _, name in ipairs({ "Build", "Core", "Phrases", "Version" }) do assert(loadfile("RPG/" .. name .. ".lua"))("RPG", RPG) end
     if options.debug ~= nil then RPG.CommsDebug = options.debug end
-    RPGPhrasebooksDB, RPGPhrasebooksCharacterDB, SlashCmdList = nil, nil, {}
+    if options.summary ~= nil then RPG.ReleaseSummary = options.summary end
+    RPGPhrasebooksDB, RPGPhrasebooksCharacterDB, SlashCmdList = options.saved, options.character, {}
     DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) state.messages[#state.messages + 1] = text end }
     GetTime = function() return state.now end
     GetServerTime = function() return 1000000 + state.now end
@@ -97,6 +98,57 @@ local function fixture(options)
     state.RPG = RPG
     return state
 end
+
+test("startup summary appears once per version across reloads, restarts and characters", function()
+    local first = fixture({ debug = false })
+    equal(#first.messages, 1)
+    assert(first.messages[1]:find("2.0.0|r - " .. first.RPG.ReleaseSummary, 1, true))
+    equal(#first.sent, 0)
+    local saved, character = first.RPG.db, first.RPG.character
+    equal(saved.seenReleaseSummaries["2.0.0"], true)
+
+    local reload = fixture({ saved = saved, character = character, debug = false })
+    equal(#reload.messages, 1)
+    equal(reload.messages[1], "|cff3399ffRPG Phrasebooks:|r |cffffffff2.0.0|r")
+    local restart = fixture({ saved = saved, character = character, debug = false })
+    equal(restart.messages[1], reload.messages[1])
+    local alt = fixture({ saved = saved, character = {}, debug = false })
+    equal(alt.messages[1], reload.messages[1])
+
+    local upgrade = fixture({ saved = saved, version = "2.1.0", summary = "New: updated features.", debug = false })
+    equal(#upgrade.messages, 1)
+    assert(upgrade.messages[1]:find("2.1.0|r - New: updated features.", 1, true))
+    local previous = fixture({ saved = saved, debug = false })
+    equal(previous.messages[1], reload.messages[1])
+    local anotherAccount = fixture({ debug = false })
+    assert(anotherAccount.messages[1]:find(anotherAccount.RPG.ReleaseSummary, 1, true))
+end)
+
+test("empty summaries and unknown versions do not consume the first-run summary", function()
+    for _, summary in ipairs({ "", false }) do
+        local state = fixture({ summary = summary, debug = false })
+        equal(state.messages[1], "|cff3399ffRPG Phrasebooks:|r |cffffffff2.0.0|r")
+        equal(next(state.RPG.db.seenReleaseSummaries), nil)
+        local restored = fixture({ saved = state.RPG.db, debug = false })
+        assert(restored.messages[1]:find(restored.RPG.ReleaseSummary, 1, true))
+    end
+    local unknown = fixture({ version = "unknown", debug = false })
+    equal(unknown.messages[1], "|cff3399ffRPG Phrasebooks:|r |cffffffffunknown|r")
+    equal(next(unknown.RPG.db.seenReleaseSummaries), nil)
+end)
+
+test("existing saves preserve summary history and repair an invalid history field", function()
+    local saved = { books = {}, seenReleaseSummaries = { ["1.0.0"] = true } }
+    local state = fixture({ saved = saved, debug = false })
+    equal(state.RPG.db, saved)
+    equal(saved.seenReleaseSummaries["1.0.0"], true)
+    equal(saved.seenReleaseSummaries["2.0.0"], true)
+    for _, invalid in ipairs({ false, 42, "old" }) do
+        local repaired = fixture({ saved = { books = {}, seenReleaseSummaries = invalid }, debug = false })
+        assert(repaired.messages[1]:find(repaired.RPG.ReleaseSummary, 1, true))
+        equal(repaired.RPG.db.seenReleaseSummaries["2.0.0"], true)
+    end
+end)
 
 test("login registers one prefix and announces once to guild and the current group after entering the world", function()
     local state = fixture({ group = "PARTY" })
@@ -291,6 +343,19 @@ test("restricted and rejected sends are skipped without retry loops or public ch
     equal(#state.sent, 0)
     equal(state.frame.events.CHAT_MSG_ADDON, nil)
     assert(SlashCmdList.RPGPHRASEBOOKS)
+end)
+
+test("the saved debug checkbox enables version packet logging in a release build", function()
+    local state = fixture({ debug = false })
+    state.RPG.db.debugRolls = true
+    state:world()
+    assert(state:count("Comms OUT") > 0)
+    state:receive("Q1|2.0.0")
+    assert(state:count("Comms IN") > 0)
+    state.RPG.db.debugRolls = false
+    local count = state:count("Comms IN")
+    state:receive("Q1|2.0.0")
+    equal(state:count("Comms IN"), count)
 end)
 
 print(passed .. " version communication tests passed.")

@@ -5,9 +5,9 @@ description: Prepare and tag RPG Phrasebooks releases, build CurseForge ZIPs, wr
 
 # Release RPG Phrasebooks
 
-Complete a release locally: choose its version, draft its changelog message,
-commit the intended release, build the CurseForge artifact, and create an
-annotated `v<version>` Git tag.
+Complete a release locally: choose its version, draft its changelog message and
+startup summary, commit the intended release, build the CurseForge artifact,
+and create an annotated `v<version>` Git tag.
 Uploading to CurseForge and pushing commits or tags require a separate request.
 For a requested upload, follow [Upload to CurseForge](references/curseforge-upload.md).
 An ordinary release request still finishes locally. Adding upload support or
@@ -97,11 +97,30 @@ before the release commit. Otherwise provide the message in the final response;
 a new changelog file is not required. A changelog-only request returns the entry
 without building an archive, committing, tagging, or publishing.
 
+## Startup summary
+
+For each new release, update `RPG.ReleaseSummary` in `RPG/Build.lua` with one
+short, player-facing line describing the main changes since the previous release.
+Use the same reviewed changes as the changelog; summarize fixes when there are
+no new features. Include `/rpg` when it helps players find the settings. The
+startup banner supplies the version, so do not repeat it in the summary.
+
+Example: `New: exchange greetings, goodbyes, thanks and congratulations with
+other RPG users. Reply automatically or choose a line! /rpg to configure.`
+
+The summary is appended to the private startup version line only the first time
+that account runs each version. `RPGPhrasebooksDB.seenReleaseSummaries` tracks
+shown versions across reloads, client restarts, and characters; keep this history
+when releasing. Subsequent startups still show the version alone. ZIP-only and
+changelog-only requests preserve the existing summary and version.
+
 ## Prepare and commit
 
 - Update `## Version:` in `RPG/RPG.toc`, root `version` in `package.json`, and
   root `version` plus `packages[""].version` in `package-lock.json` to the selected
   version. Keep dependency versions unchanged. These version fields must agree.
+- Update the startup summary above before testing and include `RPG/Build.lua`
+  among the intended release files.
 - Run `npm test` from the repository root unless it already passed for these exact
   release contents. Install development dependencies with `npm install` if needed.
   Resolve failures before packaging or tagging. When release tooling changed,

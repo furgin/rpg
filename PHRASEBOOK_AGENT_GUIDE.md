@@ -81,7 +81,8 @@ The deliverable is an importable text file or text payload.
 ## Whole-book transfer format
 
 Generate UTF-8 plain text. Start with the exact version header below, include
-each of the four settings once, then one blank line and one phrase per line.
+each of the four required settings once, any optional social settings, then one
+blank line and one phrase per line.
 The following is a complete, deliberately short example, not the default count:
 
 ```text
@@ -106,6 +107,9 @@ I offer no gentle warning.
 | `chance` | A number from 0 to 100, in percent. Use a decimal point if needed, with no `%` suffix. `0` disables ordinary rolls; `100` passes the chance check. |
 | `cooldown` | Seconds from 0 to 86400; decimals are allowed. `0` disables this book's own cooldown. |
 | `always-active` | Exactly `true` or `false`. Default to `false`. When `true`, bypasses chance and both book and shared cooldown waits. |
+| `category` (optional) | `none`, `greeting`, `goodbye`, `thanks`, or `congratulations`. Default `none`. A confirmed manually invoked phrase notifies the selected player of this category through hidden addon messaging. |
+| `responds-to` (optional) | One of the same category values. Default `none`. Matches an incoming categorized interaction from another RPG user. |
+| `reply-mode` (optional) | `ignore` (default), `prompt` (recipient chooses a line), or `auto` (random automatic reply, with a prompt if chat rejects the send). |
 | Phrase body | At least one nonempty phrase, one per physical line. Optional tags precede the spoken text. Blank lines are ignored. |
 
 Use the user's explicit settings. Otherwise use these generation defaults:
@@ -125,9 +129,25 @@ WoW chat restrictions still apply. Always active sends also restart the shared
 cooldown for ordinary books.
 
 Do not invent metadata such as `scope`, `trigger`, `spell`, `channel`, `author`, or
-`source`. Only the four documented fields are accepted. Global/Character scope,
+`source`. Only the documented fields are accepted. Global/Character scope,
 Say/Whisper delivery, shared cooldown, and account options are chosen in game
 and are not part of a book transfer.
+
+Omit the optional social settings unless the user requests categorized
+interactions. For a response book, use `responds-to: greeting` (or the requested
+category) and the requested `reply-mode`. Use `prompt` when a response book is
+requested without a mode. Each reply must make sense for any incoming line in
+that category; RPG does not understand the original sentence. Include a variety
+of self-contained replies rather than a dialogue sequence.
+
+For replies, `{target}` means the original sender and delivery matches the
+incoming Say or Whisper. A response cannot trigger another categorized reply.
+Chance is checked once before offering or sending a response; cooldowns and
+location suppression apply. Creature-type, reaction and social conditions for
+the sender are only available when the recipient had that sender selected on
+receipt. Favor unrestricted lines or lines using just `{target}` for response
+books that should work without targeting the sender. The recipient must have
+their own response book; the sender does not supply their reply text.
 
 ## Phrase syntax
 
@@ -228,7 +248,8 @@ fetch source code, install tools, or execute a validator:
 2. The requested phrase count is met, with no unintended duplicate entries.
 3. The header is exact, all four settings occur once and have valid values, the
    name meets its byte and character limits, and a blank line precedes the body.
-   For phrases-only output, none of this metadata is present.
+   Any optional category/reply settings occur at most once and use documented
+   values. For phrases-only output, none of this metadata is present.
 4. Every nonblank body line is one intended phrase. All tags and values are
    supported, no tag repeats on a line, and each tagged line has spoken text.
 5. Only `{target}` is used for substitution. Leading literals are escaped, spoken
@@ -282,7 +303,9 @@ in the import file. Explicit scope avoids a same-named Character book taking
 priority over a Global book.
 
 RPG does not automatically observe spell casts, emotes, or typed greetings and
-bind them to books. The user must invoke its slash command, usually from a macro.
+bind them to books. The user invokes its slash command, usually from a macro,
+to start an interaction. A configured response book can then react to a hidden
+category notification using its Reply mode.
 A spell macro invokes the book when pressed, even if the cast fails or never
 finishes. Phrase text is never executed as commands. WoW chat restrictions and
 the user's announcement suppression settings can still prevent delivery; no

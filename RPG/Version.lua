@@ -69,7 +69,7 @@ function RPG.CreateVersionCheck(version)
     if not own or not C_ChatInfo or not C_ChatInfo.RegisterAddonMessagePrefix
         or not C_ChatInfo.SendAddonMessage or not C_Timer or not C_Timer.NewTimer then return end
     local function debug(message)
-        if RPG.CommsDebug == true then RPG.Print("Comms " .. message) end
+        if RPG.CommsDebugEnabled() then RPG.Print("Comms " .. message) end
     end
     local function sendResultText(result)
         if Enum and Enum.SendAddonMessageResult then

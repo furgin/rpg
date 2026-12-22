@@ -65,6 +65,11 @@ local function fixture(options)
     C_AddOns = { GetAddOnMetadata = function() return "test-version" end }
     DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) state.messages[#state.messages + 1] = text end }
     SlashCmdList = {}
+    state.macroCalls = 0
+    SecureCmdOptionParse = function()
+        state.macroCalls = state.macroCalls + 1
+        return state.resolved, state.unit
+    end
     RPGPhrasebooksDB, RPGPhrasebooksCharacterDB = { books = {} }, {}
     CreateFrame = function()
         local frame = {}
@@ -135,6 +140,89 @@ test("old books default to no category and Ignore while social settings survive 
         equal(RPG.SaveBook("Renamed", "Invalid", 100, "Bad", 0, "character", false, settings), nil)
         assert(RPG.character.books.Renamed)
     end
+end)
+
+test("unmatched and blank macro results have no effects even with debug and social replies enabled", function()
+    local state = fixture({ debug = true })
+    local RPG = state.RPG
+    RPG.db.debugRolls = true
+    RPG.SetGlobalCooldown(10)
+    state:save("Greeting", "Hello", { category = "greeting", cooldown = 30 })
+    state:responder("auto")
+    state.echoOnSend, state.loopbackAddon = true, true
+    local messages, timers = #state.messages, #state.timers
+    RPG.HandleCommand = function() error("no command should reach the handler") end
+    RPG.ToggleUI = function() error("no editor should open") end
+    local function unmatched(result)
+        state.resolved, state.unit = result, "mouseover"
+        equal(SlashCmdList.RPGPHRASEBOOKS('[combat,pet:bear] say "Greeting"'), nil)
+    end
+    unmatched(nil)
+    unmatched("")
+    unmatched("   \t ")
+    equal(state.macroCalls, 3)
+    equal(#state.messages, messages); equal(#state.timers, timers)
+    equal(state.draws, 0); equal(#state.speech, 0); equal(#state.sent, 0); equal(#state.prompts, 0)
+    equal(RPG.character.lastSay, nil); equal(RPG.character.lastAttemptAt, nil)
+    equal(RPG.character.lastAttemptByBook.Greeting, nil); equal(RPG.session.lastAttemptAt, nil)
+
+    RPG.RecordAttempt("Greeting", GetServerTime(), GetTime(), "global")
+    state:advance(2)
+    unmatched(nil)
+    equal(RPG.CooldownRemaining(nil, GetServerTime(), GetTime()), 8)
+    equal(RPG.CooldownRemaining("Greeting", GetServerTime(), GetTime(), "global"), 28)
+end)
+
+test("conditional say, whisper and preview use the chosen scope and the selected target", function()
+    local state = fixture()
+    state:save("My Greeting", "Global hello")
+    state:save("My Greeting", "[reaction=friendly] Hello, {target}!", { scope = "character", category = "greeting" })
+    state.echoOnSend = true
+    local whisper, say = 'whisper character "My Greeting"', 'say global "My Greeting"'
+    local macro = '[@mouseover,help,mod:shift] ' .. whisper .. '; ' .. say
+    state.resolved, state.unit = whisper, "mouseover"
+    equal(SlashCmdList.RPGPHRASEBOOKS(macro), "sent")
+    equal(state.speech[1].channel, "WHISPER"); equal(state.speech[1].recipient, "Borin Stone")
+    equal(state.speech[1].text, "Hello, Borin!")
+    equal(#state.sent, 1); equal(state.sent[1].recipient, "Borin Stone")
+    state.resolved, state.unit = say, nil
+    equal(SlashCmdList.RPGPHRASEBOOKS(macro), "sent")
+    equal(state.speech[2].channel, "SAY"); equal(state.speech[2].text, "Global hello")
+    state.resolved = 'preview "My Greeting"'
+    SlashCmdList.RPGPHRASEBOOKS('[help] preview "My Greeting"')
+    assert(state:logged("Preview (chance ignored): Hello, Borin!"))
+    state.resolved, state.unit = whisper, "mouseover"
+    UnitReaction = function() return 2 end
+    equal(SlashCmdList.RPGPHRASEBOOKS(macro), "nomatch")
+    equal(#state.speech, 2); equal(#state.sent, 1)
+end)
+
+test("a matched command keeps chance, cooldowns, Always active and suppression without retrying a fallback", function()
+    local state = fixture()
+    state:save("Battle", "Charge!", { chance = 25, cooldown = 30 })
+    state:save("Normal", "Fallback")
+    state:save("Always", "Now!", { chance = 0, alwaysActive = true })
+    state.RPG.SetGlobalCooldown(10)
+    state.echoOnSend = true
+    local macro = '[combat] say "Battle"; say "Normal"'
+    state.resolved, state.roll = 'say "Battle"', 0.25
+    equal(SlashCmdList.RPGPHRASEBOOKS(macro), "miss")
+    equal(state.draws, 1); equal(#state.speech, 0); equal(state.RPG.character.lastAttemptAt, nil)
+    state.roll = 0.1
+    equal(SlashCmdList.RPGPHRASEBOOKS(macro), "sent")
+    equal(state.speech[1].text, "Charge!")
+    state.resolved = 'say "Normal"'
+    equal(SlashCmdList.RPGPHRASEBOOKS(macro), "cooldown")
+    state:advance(11)
+    state.resolved = 'say "Battle"'
+    equal(SlashCmdList.RPGPHRASEBOOKS(macro), "cooldown")
+    equal(state.draws, 3); equal(#state.speech, 1)
+    state.resolved = 'say "Always"'
+    local active = '[mod:shift] say "Always"'
+    equal(SlashCmdList.RPGPHRASEBOOKS(active), "sent")
+    state.instance, state.RPG.db.disableInPvP = "pvp", true
+    equal(SlashCmdList.RPGPHRASEBOOKS(active), "suppressed")
+    equal(state.draws, 4); equal(#state.speech, 2)
 end)
 
 test("a confirmed greeting sends one hidden notification to the originally selected player", function()
@@ -294,13 +382,15 @@ test("malformed, secret and unrelated messages are ignored safely", function()
     equal(#state.speech, 0); equal(#state.prompts, 0)
 end)
 
-test("a self greeting travels through addon messaging and produces one reply without a loop", function()
+test("a conditional self greeting produces one automatic reply without re-evaluating the macro", function()
     local state = fixture()
     state:save("Greeting", "Greetings!", { category = "greeting" })
     state:responder("auto", { category = "greeting" })
     state.target = { first = "My", surname = "Character", guid = "Player-Self", player = true }
     state.echoOnSend, state.loopbackAddon = true, true
-    state.RPG.HandleCommand('say "Greeting"')
+    state.resolved = 'say "Greeting"'
+    SlashCmdList.RPGPHRASEBOOKS('[help] say "Greeting"')
+    equal(state.macroCalls, 1)
     equal(#state.sent, 1); equal(state.sent[1].recipient, "My Character")
     equal(#state.speech, 2); equal(state.speech[2].text, "Hello, My!")
     equal(state.RPG.character.lastSay.book, "Response")

@@ -265,7 +265,15 @@ events:SetScript("OnEvent", function(self, event, ...)
     RPGPhrasebooksDB = RPG.Initialize(RPGPhrasebooksDB, RPGPhrasebooksCharacterDB)
     RPGPhrasebooksCharacterDB = RPG.character
     SLASH_RPGPHRASEBOOKS1 = "/rpg"
-    SlashCmdList.RPGPHRASEBOOKS = function(text) return RPG.HandleCommand(text) end
+    SlashCmdList.RPGPHRASEBOOKS = function(text)
+        if text:match("^%s*%[") then
+            -- Ignore WoW's optional unit. HandleCommand's second argument is reserved for replies.
+            local resolved = SecureCmdOptionParse(text)
+            if not resolved or not resolved:find("%S") then return end
+            text = resolved
+        end
+        return RPG.HandleCommand(text)
+    end
     self:RegisterEvent("CHAT_MSG_SAY")
     self:RegisterEvent("CHAT_MSG_WHISPER_INFORM")
     self:UnregisterEvent("ADDON_LOADED")

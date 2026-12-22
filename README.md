@@ -61,6 +61,41 @@ or never finishes. It does not automatically detect casts or typed greetings. Wo
 restrict add-on chat, so combat announcements are not guaranteed even when a
 built-in `/say` macro works.
 
+## Macro conditionals
+
+Put WoW conditions immediately after `/rpg` to choose a phrasebook or delivery
+method. A hunter can use one macro for two pet families.
+
+```text
+/petattack
+/rpg [pet:bear] say character "Bear Attack"; [pet:boar] say character "Boar Attack"
+```
+
+WoW chooses the first matching branch from left to right. With neither pet,
+`/petattack` still runs and RPG stays silent. For a fallback, end with a plain
+command or prefix it with `[]`. Here Shift whispers to the selected player and
+the default speaks aloud.
+
+```text
+/rpg [mod:shift] whisper character "Greetings"; say character "Greetings"
+```
+
+Each branch accepts the usual RPG commands, including `preview`, and optional
+`character` or `global` scope. A warrior can test stance selection privately.
+
+```text
+/rpg [stance:1] preview "Charge"; [stance:3] preview "Intercept"
+```
+
+Phrase conditions still filter lines inside the chosen book. A unit such as
+`@mouseover` can affect the match while RPG keeps using your selected target
+for phrases, `{target}`, and whispers. A failed roll or cooldown never causes
+RPG to try another branch.
+
+Keep the entire macro within 255 characters. Available conditions depend on
+WoW Forever. See the [macro examples](docs/USER_GUIDE.md#macro-conditionals)
+for pet names, warrior stances, combat, modifiers, and target checks.
+
 ## Generate a book with an agent
 
 Give your agent the [phrasebook generation guide](PHRASEBOOK_AGENT_GUIDE.md), or

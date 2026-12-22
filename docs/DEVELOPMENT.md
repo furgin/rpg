@@ -49,6 +49,25 @@ Automated checks cover saved data upgrades, scope isolation across characters, s
 
 Targets Forever 1.60.1 (interface 16001). The local client version checked during development was 1.60.1.70862.
 
+### Slash command conditionals
+
+The `/rpg` callback in `RPG/RPG.lua` passes the original arguments to
+[`SecureCmdOptionParse`](https://warcraft.wiki.gg/wiki/API:SecureCmdOptionParse)
+once when the first non-whitespace character is `[`. This is the native API
+used by [Forever's slash commands](https://github.com/Gethe/wow-ui-source/blob/forever/Interface/AddOns/Blizzard_ChatFrameBase/Shared/SlashCommands.lua).
+Use only the first return value. The optional unit would collide with
+`RPG.HandleCommand`'s second parameter, which carries the social reply context.
+Internal replies call that handler directly.
+
+An absent or blank result stops at the slash callback. An ordinary empty
+`/rpg` still reaches `RPG.ParseCommand` and opens the editor. Unconditional
+commands bypass macro evaluation so punctuation in book names stays literal.
+
+`tests/run.lua` checks argument forwarding and dispatch counts.
+`tests/interactions.lua` exercises the resulting commands with mocked chat,
+targets, cooldowns, and social replies. Both use fixed native API results.
+Check actual conditional matching and unit behavior in the client.
+
 ### Version communication and development builds
 
 `Version.lua` registers the `RPGVersion` addon-message prefix through
@@ -196,6 +215,18 @@ Sources: [Forever's Blizzard chat API definitions](https://github.com/Gethe/wow-
 22. Edit a phrase and each condition selector, then click **Cancel**. The original must remain intact. Repeat and click **Apply**. Verify the change immediately in the list, preview and export. Try cancelling Add phrase, choosing Any within one selector, entering invalid empty or Unicode text, and pressing Escape with an open choice menu. Check Book settings also uses Apply/Cancel and Options remains separate. Close and reopen the window to check applied changes survive and open dialogs are cancelled. Delete the last phrase and verify the book stays empty across `/reload`, skips macros, and accepts a new phrase. Confirm the window, dialogs, menus, scrollbars and tooltips fit your screen.
 23. Export a whole book with nondefault settings and a recently edited phrase, copy with Ctrl+C, and open **Import** in the intended scope with an existing book selected. Paste the text and click **Import**. Confirm the name and settings come from the text, conditions survive, and the original book is unchanged. The new book must appear selected in the list, with its macro command available. Invoke its scoped command and `/reload` to confirm persistence. Repeat: duplicate names must receive **(1)**, **(2)**, and so on; check gaps, case differences, long Unicode names, and same-named books in the other scope. A phrases-only list must show an error because it lacks book metadata. Try closing import without applying and correcting a failed paste before trying again. Scroll a large generated book and edit entries near the end. Click **Delete phrasebook** for the new saved book: cancel once, then confirm and check that only that book is removed, including after `/reload`. Verify clipboard shortcuts, export-field selection, and the visible delete button in the actual client.
 24. With a consenting player, use `/rpg whisper "Greetings"` on a 100% book containing `Hello, {target}!`. Confirm delivery to the target's full first name and surname, including players sharing a first name, while the phrase uses the usual display name. Verify `/rpg status` records the outgoing whisper and recipient, then `/reload` to check history. Clear the target or select an NPC: no whisper, roll, or new cooldown should occur. Check shared cooldowns in both directions with `/rpg say`, scoped commands, Always active, target conditions, location suppression, and rejected sends. In the editor, choose Say and Whisper beside the macro field and confirm the copied command follows the selected scope without changing the book. Incoming whispers and unrelated recipients must not confirm pending sends. Actual outgoing recipient-name formatting and delivery require this client check.
+
+25. Try the [conditional macros](USER_GUIDE.md#macro-conditionals) with distinctive
+    preview lines. Check a first match, a later match, and a fallback. Remove
+    the fallback and use a nonmatching condition with debugging on. Verify
+    there is no UI, roll, chat, social notification, or new cooldown. Try
+    actual pet families, names, and stance indices where available.
+26. Point at a different friendly player while keeping your target selected.
+    Use `[@mouseover,help]` to choose a preview with `{target}`, then a whisper
+    to a consenting target. Confirm the selected target supplies the name
+    and receives the whisper. Check a chance miss and a cooldown skip never
+    try the next branch. Verify `/rpg` alone and ordinary quoted names such as
+    `"Hello; [friend]"` still work.
 
 For Lua diagnostics, use `/console scriptErrors 1`, then `/reload`. Disable that setting afterward with `/console scriptErrors 0` if desired.
 

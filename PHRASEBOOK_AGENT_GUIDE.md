@@ -40,9 +40,14 @@ copy it into **Import** without downloading or opening a file.
    the user's characterization over generic class stereotypes. Use source facts
    and themes without giving the character knowledge they would not have.
 3. **Resolve only essential gaps.** Ask a concise question if the speaker or
-   trigger is too ambiguous to produce appropriate lines. Otherwise proceed with
-   reasonable defaults. Do not require the user to specify every setting.
-4. **Write the phrases.** Follow the voice and content rules below. Use only the
+   trigger is unclear. For a pet-specific action, ask the player before writing
+   the books if you cannot tell which pets are involved or whether to select by
+   name or family. For example, “Should the macro select by pet name or family,
+   and which names or families should I use?” Ask only for missing details.
+   Otherwise proceed with reasonable defaults.
+4. **Choose the books and write the phrases.** For dialogue that varies by pet,
+   stance, form, combat, or modifiers, see [Conditional macros](#conditional-macros).
+   Follow the voice and content rules below. Use only the
    supported conditions and placeholder. Match the requested count; otherwise
    create 30 distinct phrases. Do not pad the count with superficial rewrites.
 5. **Build and validate the transfer.** Default to the whole-book format below.
@@ -52,7 +57,7 @@ copy it into **Import** without downloading or opening a file.
    generate a complete revised book from its supplied export. Check the
    validation list before delivering.
 6. **Paste each complete book into the reply.** Follow the output contract below
-   so each book can be copied in one step.
+   so each book can be copied in one step. Put the macro after the books.
 
 ## Voice and content
 
@@ -103,7 +108,7 @@ I offer no gentle warning.
 | Field | Required value and behavior |
 | --- | --- |
 | Header | Exactly `# RPG Phrasebook 1`. This is the transfer format version, not the add-on version. |
-| `name` | Use just the action or trigger, such as `Shadow Bolt` or `Greetings`, without a character name or other prefix. The name must be 1–64 UTF-8 bytes after trimming. No double quotes, pipes (`\|`), or control characters. Write the value without surrounding quotes. |
+| `name` | Use the action or trigger, such as `Shadow Bolt` or `Greetings`. For a pet-specific action, include the pet's name or family so books for the same action can coexist. Omit the player character's name. The name must be 1–64 UTF-8 bytes after trimming. No double quotes, pipes (`\|`), or control characters. Write the value without surrounding quotes. |
 | `chance` | A number from 0 to 100, in percent. Use a decimal point if needed, with no `%` suffix. `0` disables ordinary rolls; `100` passes the chance check. |
 | `cooldown` | Seconds from 0 to 86400; decimals are allowed. `0` disables this book's own cooldown. |
 | `always-active` | Exactly `true` or `false`. Default to `false`. When `true`, bypasses chance and both book and shared cooldown waits. |
@@ -220,12 +225,111 @@ These speak `[softly] The road remembers.`, `\A mark upon the stone.`, and
 `[quietly] Welcome, ...` respectively. Brackets elsewhere need no escaping.
 Use literal characters in the transfer, not JSON or Lua string escapes.
 
+## Conditional macros
+
+Use one book when the dialogue varies by the selected target's creature type,
+attitude, or social relationship and shares the same settings. Put the supported
+`[target=...]`, `[reaction=...]`, or `[social=...]` tags on the relevant lines.
+An unrestricted phrase can still be chosen alongside a matching tagged phrase.
+
+For distinct dialogue based on the player's **active pet, stance, form, modifier
+keys, combat state**, or another supported WoW macro condition, consider separate
+books and one conditional macro. Give each book a distinct trigger name.
+Separate books also let variants have different chances or book cooldowns.
+If only delivery changes, reuse one book with `whisper` and `say` branches.
+
+WoW evaluates the macro conditions **before RPG processes the selected
+command**. RPG then filters eligible lines in that book. Combine both mechanisms
+when useful. For instance, `[pet:bear]` can choose **Bear Attack**, whose
+`[target=undead] Tear those bones apart!` line requires a selected undead target.
+
+Keep the `# RPG Phrasebook 1` transfer format unchanged. **Never put a macro
+condition in a phrase line or book metadata.** Tags such as `[pet=bear]`,
+`[stance=1]`, `[combat=true]`, and `[class=hunter]` are invalid. Use native WoW
+conditions in the separate macro where supported. If a condition is unavailable,
+use a character-specific book or separate buttons. Do not invent a keyword.
+
+### Naming pet-specific phrasebooks
+
+Include the pet's name or family in the imported `name` field even when the
+player requests only one pet's book. Keep the action wording consistent so
+the player can recognize each version in the same tab.
+
+- For dialogue shared by a pet family, use names such as `Bear Attack` and
+  `Boar Attack` with `[pet:bear]` and `[pet:boar]`.
+- For individual pets, use names such as `Mauljin Attack` and `Hambo Attack`.
+  If two pets of the same family need different dialogue, ask for their exact
+  in-game names if missing and use a name condition for each pet.
+
+Do not rely on automatic import suffixes such as `Attack (1)` to identify pets.
+Use the exact book name in each macro branch.
+
+### Writing the macro
+
+- Start the line with `/rpg` followed by a bracketed condition. After each
+  condition write a complete `say`, `whisper`, or `preview` command, an explicit
+  `character` or `global` scope, and the exact book name in straight double quotes.
+  Use the scope where the user will import that book. If unspecified, use
+  `character` for character-specific dialogue and say which tab to use.
+- Separate branches with semicolons. Use commas within a single bracket group
+  for conditions that must all hold, as in `[combat,pet:bear]`. WoW selects
+  only the first match, so put the most specific branches first.
+- A final plain command or `[]` branch is optional. Without a matching branch
+  or fallback, RPG stays silent. A chance miss, cooldown, invalid whisper
+  recipient, or lack of eligible phrases never causes a second branch to run.
+- A unit selector such as `@mouseover` can affect the branch match. RPG still
+  uses the selected target for phrase conditions, whisper delivery, and
+  `{target}`. Do not promise mouseover whispers.
+- Keep the entire macro within 255 characters including spaces, newlines, and
+  other commands. Use short, unambiguous book names without semicolons. WoW
+  Forever determines which conditions, localized pet families, and form or
+  stance numbers work. Suggest testing with `preview` when uncertain.
+
+### Macro examples
+
+Hunter pet family selection, silent for other pets.
+
+```text
+/petattack
+/rpg [pet:bear] say character "Bear Attack"; [pet:boar] say character "Boar Attack"
+```
+
+The same action with individual pet names. Use the player's actual pet names
+in both the conditions and the corresponding book names.
+
+```text
+/petattack
+/rpg [pet:Mauljin] say character "Mauljin Attack"; [pet:Hambo] say character "Hambo Attack"
+```
+
+Combat with a plain fallback.
+
+```text
+/rpg [combat] say character "Battle Greeting"; say global "Greetings"
+```
+
+Modifier key with an explicit fallback that changes delivery.
+
+```text
+/rpg [mod:shift] whisper character "Greetings"; [] say character "Greetings"
+```
+
+Warrior stance selection.
+
+```text
+/rpg [stance:1] say character "Charge"; [stance:3] say character "Intercept"
+```
+
 ## Output contract
 
 - **Include the full import text directly in chat.** Use one fenced `text` code
   block per book, from `# RPG Phrasebook 1` through the last phrase. Preserve the
   blank line after the settings. The user should be able to copy a single block
   and paste it straight into **Import**.
+- For multiple books, give each complete import in its own copyable `text`
+  block. Follow the last book with a **separate copyable macro block** that
+  selects between them. Identify the intended import scopes outside the blocks.
+  The macro goes in WoW's macro editor. Never append it to an import.
 - Do not require a download, attachment, link, or local file. Only provide a file
   if the user asks for one. Include the full text in chat as well unless the user
   explicitly requests file-only delivery.
@@ -259,6 +363,10 @@ fetch source code, install tools, or execute a validator:
    the user's intent to restrict the book to particular targets.
 7. Import text contains no explanations, sources, macros, comments, Markdown
    wrappers, or additional settings.
+8. Pet-specific book names distinguish each pet or family in the same scope.
+   Each macro branch matches the corresponding book name and scope. The macro
+   is within the character limit, separate from the books, and has the intended
+   fallback or silence when nothing matches.
 
 These checks are sufficient for generation. Leave acceptance testing to the
 user's in-game **Import** step; do not claim that you tested the import
@@ -283,9 +391,11 @@ Provide these steps outside the payload when the response format permits:
 4. Target something appropriate and use **Preview** to check lines privately.
    Preview obeys conditions but ignores chance and cooldowns. Try several target
    contexts; previewing one random line does not exercise the whole book.
-5. Copy the editor's scoped command into the desired macro or invoke it directly.
-   Use straight double quotes around the exact book name. Save changes to disk
-   with a normal logout or `/reload`.
+5. For multiple books, repeat the import for each block. Paste the separate
+   macro into WoW's macro editor and update any names that acquired numbered
+   suffixes on import. For one book, you can also copy the editor's scoped
+   command. Use straight double quotes around the exact book name. Save changes
+   to disk with a normal logout or `/reload`.
 
 A spell macro for the example Character book is:
 

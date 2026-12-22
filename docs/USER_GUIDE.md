@@ -14,6 +14,7 @@ import text; no repository download or code verification is needed to create boo
 - [Import and export](#import-and-export)
 - [Target conditions](#target-conditions)
 - [Macros](#macros)
+  - [Macro conditionals](#macro-conditionals)
 
 ## Startup and version notices
 
@@ -371,14 +372,8 @@ These checks do not prove that the cast worked; range, line of sight, mana,
 cooldowns, and interruptions still matter. Conditions and `{target}` use the
 selected target even if a spell macro casts at a mouseover, focus, or the player.
 
-The PvP suppression option works with existing macros. An optional location
-check can instead limit only the announcement while leaving `/cast` available:
-
-```text
-#showtooltip Shadow Bolt
-/cast Shadow Bolt
-/run if not (C_PvP.IsBattleground() or C_PvP.IsArena()) then SlashCmdList.RPGPHRASEBOOKS('say global "Shadow Bolt"') end
-```
+The PvP and dungeon suppression options can silence announcements while
+leaving the other lines of your macro available.
 
 For greetings, invoke a book directly with `/rpg say character "Greetings"`.
 Use `whisper` to send to the selected player, whose full first name, surname,
@@ -390,3 +385,111 @@ WoW may restrict add-on chat even when a built-in `/say` macro works. RPG skips
 known chat lockdowns, does not queue retries, and cannot guarantee combat
 announcements. Use **Preview** for a private check and debug output to identify
 chance, target, location, or cooldown skips.
+
+### Macro conditionals
+
+Start the arguments to `/rpg` with a bracketed WoW condition. Put a complete
+RPG command after each condition and separate branches with semicolons. Write
+`/rpg` once per line. For example, this macro privately previews the combat
+book in combat and the ordinary greeting otherwise.
+
+```text
+/rpg [combat] preview character "Battle Greeting"; preview global "Greetings"
+```
+
+WoW checks the branches from left to right. **Only the first match runs.**
+A final command without brackets or with `[]` is an optional fallback. If
+nothing matches, RPG stays silent, even with debugging enabled. It opens no
+editor, makes no roll, starts no cooldown, and sends no message or interaction.
+Other lines in the macro run as usual.
+
+Each branch uses normal RPG syntax. Quote names with spaces. Specify
+`character` or `global` to select that scope, or omit it to prefer Character.
+The chosen command follows the usual rules for chance, cooldowns, Always
+active, location suppression, and target conditions. A failed roll, unavailable
+book, or skipped whisper **never tries a later branch**. Use `preview` to test
+the selection privately without chance or cooldowns.
+
+#### Hunters
+
+Choose by active pet family. The explicit fallback also covers having no pet.
+
+```text
+/petattack
+/rpg [pet:bear] say character "Bear Attack"; [pet:boar] say character "Boar Attack"; [] say character "Pet Attack"
+```
+
+Choose by pet name instead. Replace the examples with your pets' names.
+
+```text
+/petattack
+/rpg [pet:Mauljin] say character "Bear Attack"; [pet:Hambo] say character "Boar Attack"
+```
+
+Use commas inside one pair of brackets to require every condition. This
+version only tries to speak in combat with one of the specified pets.
+
+```text
+/rpg [combat,pet:bear] say "Bear Attack"; [combat,pet:boar] say "Boar Attack"
+```
+
+#### Warriors and other classes
+
+Warriors can choose by stance. Check the stance or form numbers on your
+character. These commands invoke books named after abilities without casting them.
+
+```text
+/rpg [stance:1] say "Charge"; [stance:3] say "Intercept"
+```
+
+Any class can switch greetings in combat or prioritize Shift over Ctrl.
+
+```text
+/rpg [combat] say "Battle Greeting"; say "Greetings"
+```
+
+```text
+/rpg [mod:shift] say "Insults"; [mod:ctrl] say "Compliments"; say "Greetings"
+```
+
+A healer can choose by whether the target can be attacked or helped. Neither
+branch runs with no target.
+
+```text
+/rpg [harm] say "Threats"; [help] say "Greetings"
+```
+
+To change delivery while keeping the same book, hold Shift to whisper.
+
+```text
+/rpg [mod:shift] whisper character "Greetings"; say character "Greetings"
+```
+
+#### How macro conditions and phrase conditions work together
+
+WoW chooses the **command**. RPG then filters **phrases within the chosen book**
+using [creature type, attitude, and relationship](#target-conditions). For
+example, `[pet:bear]` can choose **Bear Attack**, where a phrase tagged
+`[target=undead]` only qualifies against undead. WoW's `[harm]` can match an
+attackable neutral creature that RPG still classifies as neutral.
+
+**Unit selectors do not retarget RPG.** In the example below, a friendly
+mouseover can select the branch. The preview still checks your selected
+target and uses that target's name for `{target}`. A `whisper` branch would
+also address your selected player, even if you pointed at somebody else.
+
+```text
+/rpg [@mouseover,help] preview character "Greetings"
+```
+
+#### Client limits
+
+- Keep the [whole WoW macro](https://warcraft.wiki.gg/wiki/Making_a_macro)
+  within **255 characters**, including other lines, spaces, and line breaks.
+  RPG's 255 UTF-8 byte limit for a spoken phrase is separate.
+- The Forever client decides which [native conditions](https://warcraft.wiki.gg/wiki/Macro_conditionals)
+  it recognizes. Check pet family names in your client language, stance and
+  form numbers, and any modifier keybindings. Chat restrictions still apply.
+- Ordinary commands such as `/rpg say "Hello; [friend]"` keep their literal
+  names. In conditional lines, WoW interprets the punctuation. Prefer simple
+  book names without semicolons in those macros.

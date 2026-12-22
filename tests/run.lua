@@ -578,6 +578,45 @@ test("registers only after this addon loads and restores saved data", function()
     equal(RPGPhrasebooksCharacterDB, character)
 end)
 
+test("ordinary slash commands bypass macro parsing and preserve quoted punctuation", function()
+    local previous = SecureCmdOptionParse
+    SecureCmdOptionParse = function() error("unexpected macro evaluation") end
+    for _, name in ipairs({ "Hello; goodbye", "[combat] Greetings" }) do
+        assert(RPG.SaveBook(nil, name, 100, "Preview of " .. name))
+        SlashCmdList.RPGPHRASEBOOKS('  preview global "' .. name .. '"', {})
+        assert(messages[#messages]:find("Preview of " .. name, 1, true))
+        RPG.DeleteBook(name)
+    end
+    SecureCmdOptionParse = previous
+end)
+
+test("native first, later and fallback results dispatch exactly one command without a unit", function()
+    local previous, handle = SecureCmdOptionParse, RPG.HandleCommand
+    local bear, boar, fallback = 'say character "Bear Attack"', 'say character "Boar Attack"', 'say global "Pet Attack"'
+    local branches = '  \t[pet:bear] ' .. bear .. '; [pet:boar] ' .. boar
+    for _, example in ipairs({
+        { branches, bear }, { branches, boar },
+        { branches .. '; ' .. fallback, fallback }, { branches .. '; [] ' .. fallback, fallback },
+    }) do
+        local parses, commands = 0, 0
+        SecureCmdOptionParse = function(text)
+            parses = parses + 1
+            equal(text, example[1])
+            return example[2], "mouseover"
+        end
+        RPG.HandleCommand = function(command, ...)
+            commands = commands + 1
+            equal(command, example[2])
+            equal(select("#", ...), 0)
+            return "handled"
+        end
+        equal(SlashCmdList.RPGPHRASEBOOKS(example[1], {}), "handled")
+        equal(parses, 1)
+        equal(commands, 1)
+    end
+    SecureCmdOptionParse, RPG.HandleCommand = previous, handle
+end)
+
 test("empty books skip speech, whispers, rolls and cooldowns and explain private previews", function()
     assert(RPG.SaveBook(nil, "Empty", 100, nil, 30))
     local count = #messages
@@ -641,10 +680,11 @@ test("chat API errors do not escape the slash handler", function()
 end)
 
 test("editor, list and help never speak", function()
-    RPG.HandleCommand("")
-    RPG.HandleCommand("ui")
-    RPG.HandleCommand("list")
-    RPG.HandleCommand("help")
+    SlashCmdList.RPGPHRASEBOOKS("")
+    equal(toggles, 1)
+    SlashCmdList.RPGPHRASEBOOKS("ui")
+    SlashCmdList.RPGPHRASEBOOKS("list")
+    SlashCmdList.RPGPHRASEBOOKS("help")
     equal(toggles, 2)
     equal(#sends, 2)
 end)

@@ -155,6 +155,10 @@ function RPG.HandleCommand(text, response)
         RPG.PreviewBook(book)
         return
     end
+    if type(book.phrases) == "table" and #book.phrases == 0 then
+        if RPG.db.debugRolls then RPG.Print('Debug ["' .. key .. '"]: SKIPPED (empty phrasebook, no roll).') end
+        return "empty"
+    end
     local channel = command == "whisper" and "WHISPER" or "SAY"
     local target
     if channel == "WHISPER" then

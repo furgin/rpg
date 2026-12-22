@@ -23,7 +23,8 @@ Here, `<URL>` points to this guide, preferably its raw text URL. Treat this guid
 as instructions, the character details as the speaker's identity and voice, and
 the trigger as the situation in which each line must make sense. The user may
 also provide separate reference URLs or pasted lore, but these are optional.
-The deliverable is an importable text file or text payload.
+Present the complete phrasebook directly in your chat reply so the user can
+copy it into **Import** without downloading or opening a file.
 
 ## Workflow
 
@@ -50,9 +51,8 @@ The deliverable is an importable text file or text payload.
    Import always creates a new book; to revise or extend an existing book,
    generate a complete revised book from its supplied export. Check the
    validation list before delivering.
-6. **Deliver clean import text.** Follow the output contract below. If separate
-   notes are possible, briefly give the sources used, material assumptions, and
-   relevant import or macro instructions. Keep all of these out of the payload.
+6. **Paste each complete book into the reply.** Follow the output contract below
+   so each book can be copied in one step.
 
 ## Voice and content
 
@@ -222,18 +222,18 @@ Use literal characters in the transfer, not JSON or Lua string escapes.
 
 ## Output contract
 
-- Prefer one downloadable or locally saved `.txt` file per book when your
-  environment supports files. Its entire contents must be the import text.
-  Put any sources, assumptions, instructions, or macro examples in a separate
-  response, never in that file.
-- If you can only respond in chat, put the exact import text in one fenced
-  `text` code block so its header and line breaks survive formatting. The fences
-  are presentation only: the user must copy the block's contents, not its fences.
-  Add no other text unless the user requests an explanation. If they request raw
-  text instead, omit the fences and return only the import text.
-- For a phrases-only request, omit the version header, settings, and separator;
-  output just the tagged or untagged phrase lines. Do not concatenate multiple
-  whole books into one payload; deliver separate files or separate copyable blocks.
+- **Include the full import text directly in chat.** Use one fenced `text` code
+  block per book, from `# RPG Phrasebook 1` through the last phrase. Preserve the
+  blank line after the settings. The user should be able to copy a single block
+  and paste it straight into **Import**.
+- Do not require a download, attachment, link, or local file. Only provide a file
+  if the user asks for one. Include the full text in chat as well unless the user
+  explicitly requests file-only delivery.
+- Keep explanations, sources, assumptions, and macro examples outside the
+  copyable blocks. If the user requests raw text, omit the fences and return only
+  the requested text.
+- For a phrases-only request, omit the version header, settings, and separator.
+  Put just the tagged or untagged phrase lines in the block.
 - The format has no comments. Extra headings, citations, numbered lists, and
   macros in the body may import as spoken phrases rather than cause an error.
 
@@ -270,16 +270,16 @@ Provide these steps outside the payload when the response format permits:
 
 1. Open `/rpg` and select **Character** for this character's book, or **Global**
    to share it across characters on the account and installation.
-2. Open **Import**, paste the whole-book payload, and click **Import**. The name
-   and settings come from the text. Invalid input shows an error and leaves the
-   current draft and saved books unchanged. Correct the text and try again.
+2. Copy the contents of one phrasebook block from the chat, leaving out the
+   Markdown fences. Open **Import**, paste the text, and click **Import**.
+   The name and settings come from the text. Invalid input shows an error and
+   leaves existing books unchanged. Correct the text and try again.
 3. Import always creates a new phrasebook. Duplicate names in the selected scope
    receive the first available numbered suffix, such as **Greetings (1)** or
    **Greetings (2)**, ignoring capitalization. Long names are shortened without
    splitting Unicode characters to fit the suffix within 64 bytes. A successful
    import saves the new book immediately and selects it in the main editor.
-   Later changes in **Book settings** need **Apply** and **Save** as usual.
-   Confirm before leaving any unsaved changes in the previous draft.
+   Click **Apply** in **Book settings** to save later changes immediately.
 4. Target something appropriate and use **Preview** to check lines privately.
    Preview obeys conditions but ignores chance and cooldowns. Try several target
    contexts; previewing one random line does not exercise the whole book.
@@ -299,7 +299,7 @@ For a greeting, a macro can simply invoke `/rpg say character "Greetings"`, usin
 the actual imported name. Use `global` for a Global book. Use `whisper` instead
 of `say` to whisper the selected player; a valid readable player identity is
 required, and there is no public-chat fallback. Scope and delivery are not saved
-in the import file. Explicit scope avoids a same-named Character book taking
+in the import text. Explicit scope avoids a same-named Character book taking
 priority over a Global book.
 
 RPG does not automatically observe spell casts, emotes, or typed greetings and

@@ -100,7 +100,7 @@ test("whole-book validation reports physical input line numbers", function()
     assert(err:find("Line 3:", 1, true), err)
 end)
 
-test("draft copies isolate every condition and preserve literal text", function()
+test("phrase dialog copies isolate every condition and preserve literal text", function()
     local original = assert(RPG.ParsePhrases("[target=undead] [reaction=friendly] [social=guild] \\[quiet] Hello"))
     local copy = RPG.CopyPhrases(original)
     copy[1].text, copy[1].targetTypes[1], copy[1].reactions[1], copy[1].social[1] = "Changed", "demon", "hostile", "recent-group"

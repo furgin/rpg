@@ -189,8 +189,6 @@ test("100 percent and fractional chance boundaries", function()
         return size and 1 or 0.012499
     end), "Yes")
     equal(RPG.Roll({ chance = 1.25, phrases = { "Yes" } }, function() return 0.0125 end), nil)
-    local _, result = RPG.Roll({ chance = 5, phrases = {} })
-    equal(result, "invalid")
 end)
 
 test("all phrase entries are selectable", function()
@@ -578,6 +576,28 @@ test("registers only after this addon loads and restores saved data", function()
     equal(RPG.db, RPGPhrasebooksDB)
     equal(RPG.character, character)
     equal(RPGPhrasebooksCharacterDB, character)
+end)
+
+test("empty books skip speech, whispers, rolls and cooldowns and explain private previews", function()
+    assert(RPG.SaveBook(nil, "Empty", 100, nil, 30))
+    local count = #messages
+    withRandom(function() error("empty books must not roll") end, function()
+        local _, result = RPG.Roll(RPG.db.books.Empty)
+        equal(result, "empty")
+        equal(RPG.HandleCommand("say Empty"), "empty")
+        equal(RPG.HandleCommand("whisper Empty"), "empty")
+        equal(#messages, count)
+        RPG.HandleCommand("preview Empty")
+        assert(messages[#messages]:find("empty", 1, true))
+        RPG.db.debugRolls = true
+        RPG.HandleCommand("say Empty")
+        assert(messages[#messages]:find("empty phrasebook, no roll", 1, true))
+        RPG.db.debugRolls = false
+    end)
+    equal(#sends, 0)
+    equal(RPG.character.lastAttemptAt, nil)
+    equal(RPG.character.lastAttemptByBook.Empty, nil)
+    RPG.DeleteBook("Empty")
 end)
 
 test("slash say sends a phrase using SAY", function()

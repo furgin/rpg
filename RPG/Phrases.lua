@@ -248,7 +248,7 @@ local function matchesSocial(values, current)
 end
 
 function RPG.EligiblePhrases(book, targetType, targetName, targetReaction, targetSocial)
-    if type(book) ~= "table" or type(book.phrases) ~= "table" or #book.phrases == 0 then return nil end
+    if type(book) ~= "table" or type(book.phrases) ~= "table" then return nil end
     targetName = readableTargetName(targetName)
     if issecretvalue and issecretvalue(targetReaction) then targetReaction = nil end
     local eligible = {}
@@ -267,7 +267,7 @@ end
 function RPG.PickPhrase(book, rng, targetType, targetName, targetReaction, targetSocial)
     local eligible = RPG.EligiblePhrases(book, targetType, targetName, targetReaction, targetSocial)
     if not eligible then return nil, "invalid" end
-    if #eligible == 0 then return nil, "nomatch" end
+    if #eligible == 0 then return nil, #book.phrases == 0 and "empty" or "nomatch" end
     return eligible[(rng or math.random)(#eligible)], "hit"
 end
 
@@ -276,6 +276,8 @@ function RPG.PreviewBook(book)
         RPG.TargetCreatureType(), RPG.TargetName(), RPG.TargetReaction(), RPG.TargetSocial())
     if phrase then
         RPG.Print("Preview (chance ignored): " .. phrase)
+    elseif result == "empty" then
+        RPG.Print("This phrasebook is empty. Use /rpg to add a phrase.")
     elseif result == "nomatch" then
         RPG.Print("No phrases match the current target. Check its type, reaction, social relationships, name and the 255-byte message limit, or add a plain phrase.")
     else

@@ -451,11 +451,12 @@ test("prompts expire, reject stale selections and maintain a bounded queue", fun
 end)
 
 test("editing, deleting or moving a response book invalidates an existing prompt", function()
-    for _, change in ipairs({ "edit", "delete", "move", "ignore" }) do
+    for _, change in ipairs({ "edit", "phrase", "delete", "move", "ignore" }) do
         local state = fixture()
         state:responder("prompt"); state:receive()
         local request = assert(state.prompt)
         if change == "edit" then assert(state.RPG.SaveBook("Response", "Response", 100, "New line", 0, "global"))
+        elseif change == "phrase" then assert(state.RPG.UpdatePhrase("Response", "global", 2, { text = "Updated" }))
         elseif change == "delete" then state.RPG.DeleteBook("Response", "global")
         elseif change == "move" then state.RPG.MoveBook("Response", "global", "character")
         else state.RPG.db.books.Response.replyMode = "ignore" end

@@ -258,8 +258,12 @@ function RPG.BuildBook(name, chance, text, cooldown, alwaysActive, interaction)
     end
     local settings, interactionError = RPG.InteractionSettings(interaction)
     if not settings then return nil, interactionError end
-    local phrases, phraseError = RPG.ParsePhrases(text)
-    if not phrases then return nil, phraseError end
+    local phrases = {}
+    if text ~= nil then
+        local parsed, phraseError = RPG.ParsePhrases(text)
+        if not parsed then return nil, phraseError end
+        phrases = parsed
+    end
     return { chance = chance, phrases = phrases, cooldownSeconds = seconds,
         alwaysActive = alwaysActive == true, category = settings.category,
         respondsTo = settings.respondsTo, replyMode = settings.replyMode }, nil, name
@@ -274,6 +278,8 @@ function RPG.SaveBook(oldName, name, chance, text, cooldown, scope, alwaysActive
     if interaction == nil and type(oldBook) == "table" then interaction = oldBook end
     local book, err, cleanName = RPG.BuildBook(name, chance, text, cooldown, alwaysActive, interaction)
     if not book then return nil, err end
+    -- Settings-only edits keep the existing lines. A new book starts empty.
+    if text == nil and type(oldBook) == "table" then book.phrases = oldBook.phrases end
     local existing = RPG.FindBook(cleanName, scope)
     if existing and existing ~= oldName then
         return nil, "A phrasebook with that name already exists."
@@ -313,9 +319,10 @@ function RPG.DeleteBook(name, scope)
 end
 
 function RPG.Roll(book, rng, targetType, targetName, targetReaction, targetSocial)
-    if type(book) ~= "table" or type(book.phrases) ~= "table" or #book.phrases == 0 then
+    if type(book) ~= "table" or type(book.phrases) ~= "table" then
         return nil, "invalid"
     end
+    if #book.phrases == 0 then return nil, "empty" end
     if book.alwaysActive == true then return RPG.PickPhrase(book, rng, targetType, targetName, targetReaction, targetSocial) end
     if type(book.chance) ~= "number" or book.chance ~= book.chance
         or book.chance < 0 or book.chance > 100 then

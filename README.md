@@ -29,10 +29,11 @@ AddOns list. After updating an existing installation, use `/reload`. Only the
 1. Type `/rpg` to open the editor. Choose **Global** to share books across
    characters on this account and installation, or **Character** for this
    character only.
-2. Click **New phrasebook**, enter a name and chance from 0 to 100, then **Apply**.
+2. Click **New phrasebook**, enter a name, and click **Apply**. RPG creates and
+   selects the empty book immediately. Chance defaults to 5% and can be set from 0 to 100.
 3. Choose **Add phrase**, enter a line, select any conditions, and click **Apply**.
    Repeat to add more lines. For a generated book, use the import steps below.
-4. Click **Save**, then **Preview** to try a matching phrase privately. Preview
+4. Click **Preview** to try a matching phrase privately. Preview
    ignores chance and cooldowns and sends nothing to other players.
 5. Copy the scoped command shown in the editor into your macro. Choose **Say**
    or **Whisper** beside that field to select delivery.
@@ -76,8 +77,9 @@ code, installing dependencies, or running verification code or tests.**
 
 To import the result:
 
-1. Select the intended scope and open **Import**. Paste the generated text. Copy
-   only the import text, excluding any Markdown fences or explanation.
+1. Copy one complete phrasebook block directly from the agent's chat reply,
+   excluding any Markdown fences or explanation. Select the intended scope,
+   open **Import**, and paste the text.
 2. Click **Import**. The name and settings come from the text. Invalid input
    shows an error; duplicate names receive a number such as **Hello (1)**.
 3. The new book is saved immediately and selected in the editor. You can preview
@@ -87,7 +89,7 @@ Import always creates a new phrasebook and leaves existing saved books unchanged
 Imports require the whole-book format, including its name and settings.
 **Delete phrasebook**
 removes the selected saved book after confirmation. **Export** copies either
-phrases or the whole book, including unsaved draft edits, for sharing or further editing.
+phrases or the whole book for sharing or further editing.
 See the [user guide](docs/USER_GUIDE.md#import-and-export) for details.
 
 ## Essential settings
@@ -104,7 +106,7 @@ See the [user guide](docs/USER_GUIDE.md#import-and-export) for details.
 
 For a simple exchange, give your **Greetings** book the **Greeting** category.
 The other player creates their own **Greeting replies** book, sets **Responds
-to: Greeting** and **Reply mode: Prompt**, then saves it. Target them and invoke
+to: Greeting** and **Reply mode: Prompt**, then clicks **Apply**. Target them and invoke
 your Greetings book. They receive a private notice and can choose a reply from
 their book. Both players need this feature. Replies end the exchange, preventing
 greeting loops. If WoW rejects an Auto reply, RPG offers a prompt instead.
@@ -119,7 +121,8 @@ bytes**, including expanded names. Book names allow up to **64 bytes**.
 Names are case-insensitive and unique within each scope. An unqualified command
 prefers a Character book over a same-named Global book. Copying the editor's
 scoped command avoids ambiguity. Update macros after renaming or moving a book.
-Click **Save** to keep book edits; WoW writes them to disk on logout or `/reload`.
+**Apply** saves edits immediately. Deleting the last phrase leaves the book in
+place. WoW writes changes to disk on logout or `/reload`.
 
 ## Commands
 
@@ -144,8 +147,7 @@ Click **Save** to keep book edits; WoW writes them to disk on logout or `/reload
   fallback.
 - **Import fails:** the import dialog shows the error and identifies the input
   line for invalid phrases. Check the
-  [format guide](PHRASEBOOK_AGENT_GUIDE.md); invalid input leaves your draft and
-  saved book unchanged.
+  [format guide](PHRASEBOOK_AGENT_GUIDE.md). Invalid input leaves your books unchanged.
 
 ## More documentation
 

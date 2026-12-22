@@ -77,10 +77,12 @@ or moving one whose command specifies a scope.
 
 ## Editing and saving
 
-Choose **New phrasebook**, enter its name and chance, and click **Apply**. Use
-**Add phrase** to enter spoken text, or click an existing row to edit it. Each
-row shows its text and conditions; hover to read the full contents. Existing
-phrases have **Delete phrase** inside their editor.
+Choose **New phrasebook**, enter a name, and click **Apply**. RPG saves and
+selects the empty book in the current scope. You can change the default 5%
+chance and other settings now or later in **Book settings**.
+
+Use **Add phrase** to enter spoken text, or click an existing row to edit it.
+Each row shows its text and conditions. Hover to read the full contents.
 
 The phrase dialog has three condition selectors: **Creature type**, **Attitude**,
 and **Relationship**. Check the values you want and click **Done**, or choose
@@ -92,20 +94,19 @@ keep spoken text within 255 UTF-8 bytes. This field accepts literal text: typing
 `[social=guild]` does not create a condition. Use the selectors for conditions;
 tag syntax is for imported text.
 
-**Apply** updates the draft; **Cancel** discards changes in that dialog. Escape
-closes an open choice menu first, then cancels the phrase dialog. **Book settings**
-uses the same Apply/Cancel pattern for the name, chance, cooldown, and Always
-active flag, category, response category, and reply mode. To remove the selected saved book, click **Delete phrasebook**
-below the book controls and confirm. It is disabled for an unsaved new book.
+In a phrase dialog or **Book settings**, **Apply** saves changes immediately.
+Macros, previews, and exports use those changes right away. **Cancel** or closing
+the editor discards only the changes still open in the dialog. Escape closes an
+open choice menu first, then cancels the dialog. WoW writes changes to disk on
+logout or `/reload`.
 
-Click **Save** in the main editor to keep the complete book. **Preview** uses
-the current draft and prints one matching phrase privately, ignoring chance
-and cooldowns. If nothing qualifies, it explains why instead of sending chat.
+**Delete phrase** removes that line immediately. Deleting the last line leaves
+the book and its settings intact. To remove the whole book, click **Delete
+phrasebook** and confirm.
 
-Closing and reopening the editor retains applied draft edits for the session
-and cancels open dialogs. Selecting another book, switching tabs, or moving a
-book or importing a new one asks before discarding unsaved edits. Unsaved drafts do not survive
-`/reload`. WoW writes saved books to disk on logout or `/reload`.
+Empty books stay silent. Once a book has a phrase, **Preview** and **Export**
+become available. **Preview** prints one matching phrase privately, ignoring
+chance and cooldowns. If nothing qualifies, it explains why.
 
 ## Settings and announcement options
 
@@ -132,7 +133,7 @@ and confirmation details.
 
 ### Always active
 
-Enable **Always active** in **Book settings**, click **Apply**, then **Save** to
+Enable **Always active** in **Book settings** and click **Apply** to
 bypass chance and both cooldown waits, even with chance set to 0. The disabled
 chance and book cooldown fields retain their values for when you turn it off.
 
@@ -165,7 +166,7 @@ and their settings.
 
 In **Book settings**, choose a **Category** for a book you want to use to start
 an interaction: **Greeting**, **Goodbye**, **Thanks**, or **Congratulations**.
-**None** keeps ordinary speech. Click **Apply**, then **Save**.
+**None** keeps ordinary speech. Click **Apply**.
 
 When you invoke a categorized book while targeting a player, RPG speaks its
 phrase normally. After your client receives the matching chat confirmation,
@@ -239,7 +240,7 @@ unchanged.
    name, and settings; see the [complete format](../PHRASEBOOK_AGENT_GUIDE.md#whole-book-transfer-format).
 2. Click **Import**. The add-on parses the text and reads the name, chance,
    cooldown, Always active, and any category/reply settings directly from it. If parsing fails, the
-   dialog shows an error and leaves the current draft and saved books unchanged.
+   dialog shows an error and leaves all books unchanged.
    Invalid phrases identify their input line; correct the text and try again.
 3. A duplicate name in the chosen scope receives the first available numbered
    suffix: **Hello**, **Hello (1)**, **Hello (2)**, and so on. Matching ignores
@@ -247,15 +248,11 @@ unchanged.
    the 64-byte limit, preserving complete Unicode characters.
 4. A successful import creates and saves the new book immediately, then selects
    it in the editor. Its macro command is ready to copy. Imported tags populate
-   the condition selectors. Later edits use the usual **Apply** and **Save** flow.
+   the condition selectors.
 
-Closing the import dialog without applying leaves the draft unchanged. Importing
-asks before discarding unsaved edits to the previous draft. Cancelling that
-confirmation keeps the previous draft and the import dialog open.
-
-**Export** opens a copy field containing the entire draft, including unsaved edits,
-selected for **Ctrl+C**. **Phrases only** copies the tagged list for external
-editing; use **Whole book**, which includes its four settings, to import again.
+**Export** opens a copy field containing the current book, selected for **Ctrl+C**.
+**Phrases only** copies the tagged list for external editing. Use **Whole book**
+to include its settings and import it again.
 Editing the copy field does not edit the book,
 and the add-on does not access the clipboard directly. Transfers omit scope,
 delivery choice, account settings, and cooldown or chat history.

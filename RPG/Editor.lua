@@ -53,6 +53,29 @@ function RPG.EditorPhraseText(phrases)
     return RPG.FormatPhrases(normalized)
 end
 
+-- A nil candidate removes the selected line. Validate only the changed phrase,
+-- then replace the book so outstanding reply prompts become stale.
+function RPG.UpdatePhrase(name, scope, index, candidate)
+    local books = RPG.Books(scope)
+    local book = books[name]
+    if not book then return nil, "That phrasebook no longer exists." end
+    if not book.phrases[index] and not (candidate and index == #book.phrases + 1) then
+        return nil, "That phrase no longer exists."
+    end
+    if candidate then
+        local text, err = RPG.EditorPhraseText({ candidate })
+        if not text then return nil, err end
+        candidate = RPG.ParsePhrases(text)[1]
+    end
+    local updated = {}
+    for key, value in pairs(book) do updated[key] = value end
+    updated.phrases = {}
+    for i, phrase in ipairs(book.phrases) do updated.phrases[i] = phrase end
+    if candidate then updated.phrases[index] = candidate else table.remove(updated.phrases, index) end
+    books[name] = updated
+    return updated
+end
+
 function RPG.ExportPhrasebook(name, book, includeSettings)
     local text, err = RPG.EditorPhraseText(book.phrases)
     if not text then return nil, err end

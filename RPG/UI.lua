@@ -49,6 +49,14 @@ local function scrollPanel(parent, x, y, width, height)
     return scroll, content
 end
 
+local function revealRow(scroll, index, height)
+    local top, offset = (index - 1) * height, scroll:GetVerticalScroll()
+    if top < offset then scroll:SetVerticalScroll(top)
+    elseif top + height > offset + scroll:GetHeight() then
+        scroll:SetVerticalScroll(top + height - scroll:GetHeight())
+    end
+end
+
 local function textArea(parent, x, y, width, height)
     local border = CreateFrame("Frame", nil, parent, "BackdropTemplate")
     border:SetPoint("TOPLEFT", x, y)
@@ -114,17 +122,6 @@ local function createUI()
     local settingsSummary = label(frame, "", 248, -98, 620, 18, "GameFontHighlightSmall")
     local status = label(frame, "", 248, -614, 625, 26, "GameFontHighlightSmall")
     frame.status = status
-    local function refreshHeading()
-        local settings = frame.settings
-        heading:SetText(displayText(settings.name ~= "" and settings.name or "New phrasebook"))
-        settingsSummary:SetText(settings.alwaysActive and "Always active - chance and cooldowns bypassed"
-            or ("Chance " .. settings.chance .. "%   |   Book cooldown " .. settings.cooldownSeconds .. " sec"))
-    end
-    local function dirty()
-        frame.dirty = true
-        status:SetText("Unsaved book changes. Click Save to use them in macros.")
-        refreshHeading()
-    end
     local function closeDialogs(except)
         for _, dialog in ipairs(frame.dialogs) do if dialog ~= except then dialog:Hide() end end
     end
@@ -161,20 +158,17 @@ local function createUI()
     end
 
     local bookScroll, bookList = scrollPanel(frame, 20, -106, 210, 350)
-    local bookRows, scopeTabs = {}, {}
+    local bookRows, scopeTabs, bookRowHeight = {}, {}, 28
     local phraseCount = label(frame, "Phrases", 248, -128)
     label(frame, "Phrase", 256, -156, 380, nil, "GameFontHighlightSmall")
     label(frame, "Conditions", 660, -156, 190, nil, "GameFontHighlightSmall")
     local phraseScroll, phraseList = scrollPanel(frame, 248, -176, 630, 330)
     local phraseRows, rowHeight = {}, 52
-    local empty = label(phraseList, "No phrases yet. Add a phrase or import a list.", 12, -18, 570, 40, "GameFontHighlight")
+    local empty = label(phraseList, "", 12, -18, 570, 40, "GameFontHighlight")
     frame.phraseRows, frame.phraseScroll = phraseRows, phraseScroll
     frame.phraseRowHeight = rowHeight
     local refreshPhraseRows, selectPhrase, openPhrase
     refreshPhraseRows = function()
-        phraseCount:SetText("Phrases (" .. #frame.phrases .. ")")
-        empty:SetShown(#frame.phrases == 0)
-        phraseList:SetHeight(math.max(1, #frame.phrases * rowHeight))
         local first = math.floor(phraseScroll:GetVerticalScroll() / rowHeight) + 1
         for slot = 1, 8 do
             local index, row = first + slot - 1, phraseRows[slot]
@@ -213,19 +207,27 @@ local function createUI()
                 row:Show()
             elseif row then row:Hide() end
         end
-        phraseScroll:UpdateScrollChildRect()
     end
     phraseScroll:HookScript("OnVerticalScroll", function() refreshPhraseRows() end)
     selectPhrase = function(index)
         frame.phraseIndex = index and frame.phrases[index] and index or nil
-        if frame.phraseIndex then
-            local top, offset = (index - 1) * rowHeight, phraseScroll:GetVerticalScroll()
-            if top < offset then phraseScroll:SetVerticalScroll(top)
-            elseif top + rowHeight > offset + phraseScroll:GetHeight() then
-                phraseScroll:SetVerticalScroll(top + rowHeight - phraseScroll:GetHeight())
-            end
+        if frame.phraseIndex then revealRow(phraseScroll, index, rowHeight)
         else phraseScroll:SetVerticalScroll(0) end
         refreshPhraseRows()
+    end
+
+    local previewButton, exportButton
+    local function showPhrases(book, index)
+        frame.book = book
+        frame.phrases = book and book.phrases or {}
+        local count = #frame.phrases
+        phraseCount:SetText("Phrases (" .. count .. ")")
+        empty:SetShown(count == 0)
+        previewButton:SetEnabled(count > 0)
+        exportButton:SetEnabled(count > 0)
+        phraseList:SetHeight(math.max(phraseScroll:GetHeight(), count * rowHeight))
+        phraseScroll:UpdateScrollChildRect()
+        selectPhrase(index)
     end
 
     local phraseDialog = dialog("Edit phrase", 600, 440)
@@ -324,25 +326,19 @@ local function createUI()
         textScroll:UpdateScrollChildRect()
         byteCount:SetText(#self:GetText() .. " / 255 UTF-8 bytes")
     end)
-    local deletePhrase = button(phrasePanel, "Delete phrase", 24, -406, 120, function()
-        if not phraseDialog.index then return end
-        local index = phraseDialog.index
-        table.remove(frame.phrases, index)
+    local function updatePhrase(index, candidate)
+        local book, err = RPG.UpdatePhrase(frame.selected, frame.scope, index, candidate)
+        if not book then phraseStatus:SetText(err); return end
         phraseDialog:Hide()
-        selectPhrase(math.min(index, #frame.phrases))
-        dirty()
+        showPhrases(book, math.min(index, #book.phrases))
+        status:SetText(candidate and "Phrase saved." or "Phrase deleted.")
+    end
+    local deletePhrase = button(phrasePanel, "Delete phrase", 24, -406, 120, function()
+        if phraseDialog.index then updatePhrase(phraseDialog.index, nil) end
     end)
     button(phrasePanel, "Apply", 346, -406, 110, function()
-        local candidate = RPG.CopyPhrases({ phraseDialog.working })[1]
-        candidate.text = phraseInput:GetText()
-        local text, err = RPG.EditorPhraseText({ candidate })
-        if not text then phraseStatus:SetText(err); return end
-        candidate = RPG.ParsePhrases(text)[1]
-        local index = phraseDialog.index or (#frame.phrases + 1)
-        frame.phrases[index] = candidate
-        phraseDialog:Hide()
-        selectPhrase(index)
-        dirty()
+        phraseDialog.working.text = phraseInput:GetText()
+        updatePhrase(phraseDialog.index or (#frame.phrases + 1), phraseDialog.working)
     end)
     button(phrasePanel, "Cancel", 466, -406, 110, function() phraseDialog:Hide() end)
     phraseDialog:SetScript("OnHide", function() menu:Hide(); phraseInput:ClearFocus(); phraseDialog.working = nil end)
@@ -354,7 +350,7 @@ local function createUI()
         phraseDialog.working = index and RPG.CopyPhrases({ frame.phrases[index] })[1] or { text = "" }
         phraseDialog.title:SetText(index and ("Edit phrase " .. index) or "Add phrase")
         phraseInput:SetText(phraseDialog.working.text)
-        phraseStatus:SetText("Apply updates this book's draft. Save the book to keep it.")
+        phraseStatus:SetText("Apply saves this phrase immediately.")
         textScroll:SetVerticalScroll(0)
         deletePhrase:SetShown(index ~= nil)
         refreshSelectors()
@@ -362,7 +358,7 @@ local function createUI()
         showDialog(phraseDialog)
         phraseInput:SetFocus()
     end
-    button(frame, "Add phrase", 760, -124, 120, function() openPhrase(nil) end)
+    local addButton = button(frame, "Add phrase", 760, -124, 120, function() openPhrase(nil) end)
 
     local deleteButton, deleteBookButton, moveButton, loadBook, refreshBooks
     local bookDialog = dialog("Book settings", 480, 470)
@@ -429,9 +425,9 @@ local function createUI()
     bookDialog.status = bookStatus
     local function openBookSettings(creating)
         bookDialog.creating = creating
-        local settings = creating and { name = "", chance = 5, cooldownSeconds = 0, alwaysActive = false } or frame.settings
-        nameInput:SetText(settings.name)
-        chanceInput:SetText(tostring(settings.chance))
+        local settings = creating and { chance = 5, cooldownSeconds = 0, alwaysActive = false } or frame.book
+        nameInput:SetText(creating and "" or frame.selected)
+        chanceInput:SetText(tostring(settings.chance or 5))
         cooldownInput:SetText(tostring(settings.cooldownSeconds))
         alwaysActive:SetChecked(settings.alwaysActive)
         category:SetValue(settings.category or "none")
@@ -446,22 +442,20 @@ local function createUI()
     end
     button(bookPanel, "Apply", 236, -430, 100, function()
         local interaction = { category = category:GetValue(), respondsTo = respondsTo:GetValue(), replyMode = replyMode:GetValue() }
-        local valid, err, name = RPG.BuildBook(nameInput:GetText(), chanceInput:GetText(), "Settings validation", cooldownInput:GetText(), alwaysActive:GetChecked() and true or false, interaction)
-        if not valid then bookStatus:SetText(err); return end
-        local existing = RPG.FindBook(name, frame.scope)
-        if existing and (bookDialog.creating or existing ~= frame.selected) then bookStatus:SetText("A phrasebook with that name already exists."); return end
-        if bookDialog.creating then loadBook(nil) end
-        frame.settings = { name = name, chance = valid.chance, cooldownSeconds = valid.cooldownSeconds, alwaysActive = valid.alwaysActive,
-            category = valid.category, respondsTo = valid.respondsTo, replyMode = valid.replyMode }
-        bookDialog:Hide()
-        dirty()
+        local oldName = not bookDialog.creating and frame.selected or nil
+        local name, err = RPG.SaveBook(oldName, nameInput:GetText(), chanceInput:GetText(), nil,
+            cooldownInput:GetText(), frame.scope, alwaysActive:GetChecked() and true or false, interaction)
+        if not name then bookStatus:SetText(err); return end
+        refreshBooks()
+        loadBook(name, oldName and frame.phraseIndex)
+        if oldName and oldName ~= name then status:SetText("Renamed. Update macros that used the previous name.") end
     end)
     button(bookPanel, "Cancel", 346, -430, 110, function() bookDialog:Hide() end)
     bookDialog:SetScript("OnHide", function()
         nameInput:ClearFocus(); chanceInput:ClearFocus(); cooldownInput:ClearFocus()
         for _, flyout in ipairs(selectors) do flyout:Hide() end
     end)
-    button(frame, "Book settings", 700, -68, 180, function() openBookSettings(false) end)
+    local settingsButton = button(frame, "Book settings", 700, -68, 180, function() openBookSettings(false) end)
     local macroInput = input(frame, 248, -542, 610)
     frame.fields.macro = macroInput
     label(frame, "Macro command - click and press Ctrl+C to copy", 248, -520, 420, nil, "GameFontHighlightSmall")
@@ -477,28 +471,32 @@ local function createUI()
     macroInput:SetScript("OnTextChanged", function(self, user)
         if user then refreshMacro(); self:HighlightText() end
     end)
-    loadBook = function(name)
+    loadBook = function(name, index)
         closeDialogs()
         frame.selected = name
         local book = name and RPG.Books(frame.scope)[name]
         local valid, err
         if book then valid, err = RPG.FormatPhrases(book.phrases) end
-        frame.phrases = book and valid and RPG.CopyPhrases(book.phrases) or {}
-        frame.settings = { name = name or "", chance = book and book.chance or 5, cooldownSeconds = book and book.cooldownSeconds or 0, alwaysActive = book and book.alwaysActive == true or false,
-            category = book and book.category or "none", respondsTo = book and book.respondsTo or "none", replyMode = book and book.replyMode or "ignore" }
+        heading:SetText(displayText(name or "No phrasebook selected"))
+        settingsSummary:SetText(book and (book.alwaysActive and "Always active - chance and cooldowns bypassed"
+            or ("Chance " .. (book.chance or 5) .. "%   |   Book cooldown " .. book.cooldownSeconds .. " sec")) or "")
+        empty:SetText(err or (book and "No phrases yet. Click Add phrase to write the first one."
+            or "Choose New phrasebook or Import to get started."))
+        addButton:SetEnabled(valid ~= nil)
+        settingsButton:SetEnabled(valid ~= nil)
         refreshMacro()
         moveButton:SetEnabled(name ~= nil)
         deleteBookButton:SetEnabled(name ~= nil)
         moveButton:SetText(frame.scope == "global" and "Move to Character" or "Move to Global")
         phraseScroll:SetVerticalScroll(0)
-        selectPhrase(#frame.phrases > 0 and 1 or nil)
-        frame.dirty = false
-        refreshHeading()
-        status:SetText(err or (name and "Click a phrase to edit it." or "Add a phrase or import a list to begin."))
-        for _, row in ipairs(bookRows) do if row.bookName == name then row:LockHighlight() else row:UnlockHighlight() end end
-    end
-    local function discardThen(action)
-        if frame.dirty then confirm("Discard unsaved phrasebook changes?", action) else action() end
+        showPhrases(valid and book or nil, index or 1)
+        status:SetText(err or (#frame.phrases > 0 and "Click a phrase to edit it." or ""))
+        for i, row in ipairs(bookRows) do
+            if row:IsShown() and row.bookName == name then
+                row:LockHighlight()
+                revealRow(bookScroll, i, bookRowHeight)
+            else row:UnlockHighlight() end
+        end
     end
     refreshBooks = function()
         local names = RPG.BookNames(frame.scope)
@@ -508,41 +506,30 @@ local function createUI()
         for index, name in ipairs(names) do
             local row = bookRows[index]
             if not row then
-                row = button(bookList, "", 0, -(index - 1) * 28, 185, function(self)
+                row = button(bookList, "", 0, -(index - 1) * bookRowHeight, 185, function(self)
                     local nextName = self.bookName
-                    if nextName ~= frame.selected then discardThen(function() loadBook(nextName) end) end
+                    if nextName ~= frame.selected then loadBook(nextName) end
                 end)
                 row:GetFontString():SetWidth(170); row:GetFontString():SetWordWrap(false)
                 bookRows[index] = row
             end
             row.bookName = name; row:SetText(displayText(name)); row:Show()
-            if name == frame.selected then row:LockHighlight() else row:UnlockHighlight() end
         end
-        bookList:SetHeight(math.max(1, #names * 28)); bookScroll:UpdateScrollChildRect()
+        bookList:SetHeight(math.max(1, #names * bookRowHeight)); bookScroll:UpdateScrollChildRect()
     end
     for index, scope in ipairs({ "global", "character" }) do
         local tabScope = scope
         scopeTabs[scope] = button(frame, RPG.ScopeLabel(scope), 20 + (index - 1) * 98, -70, 92, function()
-            if frame.scope ~= tabScope then discardThen(function() frame.scope = tabScope; refreshBooks(); loadBook(RPG.BookNames(frame.scope)[1]) end) end
+            if frame.scope ~= tabScope then
+                frame.scope = tabScope
+                refreshBooks()
+                loadBook(RPG.BookNames(frame.scope)[1])
+            end
         end)
     end
-    button(frame, "New phrasebook", 20, -470, 190, function() discardThen(function() openBookSettings(true) end) end)
-    button(frame, "Save", 248, -578, 110, function()
-        local text, err = RPG.EditorPhraseText(frame.phrases)
-        if not text then status:SetText(err); return end
-        local settings, oldName, index = frame.settings, frame.selected, frame.phraseIndex
-        local name, saveError = RPG.SaveBook(oldName, settings.name, settings.chance, text, settings.cooldownSeconds, frame.scope, settings.alwaysActive, settings)
-        if not name then status:SetText(saveError); return end
-        refreshBooks(); loadBook(name); selectPhrase(index)
-        status:SetText(oldName and oldName ~= name and "Saved. Update macros that used the previous name." or "Saved.")
-    end)
-    button(frame, "Preview", 368, -578, 110, function()
-        local text, err = RPG.EditorPhraseText(frame.phrases)
-        if not text then status:SetText(err); return end
-        local settings = frame.settings
-        local book, bookError = RPG.BuildBook(settings.name, settings.chance, text, settings.cooldownSeconds, settings.alwaysActive, settings)
-        if not book then status:SetText(bookError); return end
-        status:SetText(RPG.PreviewBook(book) and "Preview printed privately in chat." or "No preview available; check your target and private chat.")
+    button(frame, "New phrasebook", 20, -470, 190, function() openBookSettings(true) end)
+    previewButton = button(frame, "Preview", 248, -578, 110, function()
+        status:SetText(RPG.PreviewBook(frame.book) and "Preview printed privately in chat." or "No preview available. Check your target and private chat.")
     end)
     local function deleteSelectedBook()
         local name, scope = frame.selected, frame.scope
@@ -557,13 +544,11 @@ local function createUI()
     moveButton = button(frame, "Move to Character", 20, -578, 190, function()
         local name, scope = frame.selected, frame.scope
         if not name then return end
-        discardThen(function()
-            local destination = scope == "global" and "character" or "global"
-            local moved, err = RPG.MoveBook(name, scope, destination)
-            if not moved then status:SetText(err); return end
-            frame.scope = destination; refreshBooks(); loadBook(moved)
-            status:SetText("Moved to " .. RPG.ScopeLabel(destination) .. ". Copy the updated macro command.")
-        end)
+        local destination = scope == "global" and "character" or "global"
+        local moved, err = RPG.MoveBook(name, scope, destination)
+        if not moved then status:SetText(err); return end
+        frame.scope = destination; refreshBooks(); loadBook(moved, frame.phraseIndex)
+        status:SetText("Moved to " .. RPG.ScopeLabel(destination) .. ". Copy the updated macro command.")
     end)
 
     local transfer = dialog("Import phrasebook", 760, 560)
@@ -582,23 +567,19 @@ local function createUI()
         if not imported then transferStatus:SetText("Import failed: " .. err); return end
         local text, phraseError = RPG.FormatPhrases(imported.phrases)
         if not text then transferStatus:SetText("Import failed: " .. phraseError); return end
-        discardThen(function()
-            local name = RPG.UniquePhrasebookName(imported.name, frame.scope)
-            local saved, saveError = RPG.SaveBook(nil, name, imported.chance, text,
-                imported.cooldownSeconds, frame.scope, imported.alwaysActive, imported)
-            if not saved then transferStatus:SetText("Import failed: " .. saveError); return end
-            refreshBooks(); loadBook(saved)
-            status:SetText('Imported and saved "' .. displayText(saved) .. '".')
-        end)
+        local name = RPG.UniquePhrasebookName(imported.name, frame.scope)
+        local saved, saveError = RPG.SaveBook(nil, name, imported.chance, text,
+            imported.cooldownSeconds, frame.scope, imported.alwaysActive, imported)
+        if not saved then transferStatus:SetText("Import failed: " .. saveError); return end
+        refreshBooks(); loadBook(saved)
+        status:SetText('Imported and saved "' .. displayText(saved) .. '".')
     end)
     local function showExport(include)
-        local book = { phrases = frame.phrases, chance = frame.settings.chance, cooldownSeconds = frame.settings.cooldownSeconds, alwaysActive = frame.settings.alwaysActive,
-            category = frame.settings.category, respondsTo = frame.settings.respondsTo, replyMode = frame.settings.replyMode }
-        local text, err = RPG.ExportPhrasebook(frame.settings.name, book, include)
+        local text, err = RPG.ExportPhrasebook(frame.selected, frame.book, include)
         exportText = text or ""
         transferInput:SetText(exportText)
         transferScroll:SetVerticalScroll(0)
-        transferStatus:SetText(err or ((include and "Whole book includes name, chance, cooldown and Always active." or "Phrases only uses the existing tagged text format.") .. "\nUnsaved changes are included. Press Ctrl+C to copy the selected text."))
+        transferStatus:SetText(err or ((include and "Whole book includes the name and book settings." or "Phrases only uses the existing tagged text format.") .. "\nPress Ctrl+C to copy the selected text."))
         if include then wholeButton:LockHighlight(); phrasesButton:UnlockHighlight()
         else wholeButton:UnlockHighlight(); phrasesButton:LockHighlight() end
         selectButton:SetEnabled(text ~= nil)
@@ -637,7 +618,7 @@ local function createUI()
         else showExport(true) end
     end
     button(frame, "Import", 20, -506, 90, function() openTransfer("import") end)
-    button(frame, "Export", 120, -506, 90, function() openTransfer("export") end)
+    exportButton = button(frame, "Export", 120, -506, 90, function() openTransfer("export") end)
 
     local options = dialog("Announcement options", 530, 300)
     frame.optionsDialog = options
@@ -655,7 +636,7 @@ local function createUI()
         local seconds, err = RPG.SetGlobalCooldown(sharedCooldown:GetText())
         if not seconds then optionsStatus:SetText(err); return end
         sharedCooldown:SetText(tostring(seconds)); sharedCooldown:ClearFocus()
-        optionsStatus:SetText("Shared cooldown saved. Book drafts are unchanged.")
+        optionsStatus:SetText("Shared cooldown saved.")
     end
     sharedCooldown:SetScript("OnEnterPressed", applySharedCooldown)
     button(optionsPanel, "Set", 292, -188, 70, applySharedCooldown)

@@ -25,7 +25,12 @@ function Widget:SetWidth(width) self.width = width end
 function Widget:SetHeight(height) self.height = height end
 function Widget:GetWidth() return self.width end
 function Widget:GetHeight() return self.height end
-function Widget:SetPoint(point, x, y) self.point, self.x, self.y = point, x, y end
+function Widget:SetPoint(point, x, y, offsetX, offsetY)
+    self.point, self.x, self.y = point, x, y
+    if offsetX then
+        self.relativeTo, self.relativePoint, self.x, self.y = x, y, offsetX, offsetY
+    end
+end
 function Widget:SetScale(scale) self.scale = scale end
 function Widget:GetFrameLevel() return self.level or 1 end
 function Widget:SetFrameLevel(level) self.level = level end
@@ -91,6 +96,7 @@ for _, method in ipairs({ "SetAutoFocus", "SetFrameStrata", "SetClampedToScreen"
     "SetWordWrap", "SetAllPoints", "ClearAllPoints", "EnableKeyboard" }) do Widget[method] = function() end end
 CreateFrame = function(kind, name, parent, template)
     local control = widget(kind, name, parent)
+    control.template = template
     if template == "BasicFrameTemplateWithInset" then control.TitleText = control:CreateFontString() end
     if name == "RPGPhrasebooksFrame" then frame = control end
     if kind == "CheckButton" then control.Text = control:CreateFontString() end
@@ -571,6 +577,34 @@ test("import form has one text field and one Import action", function()
     equal(actions, 1)
 end)
 
+test("Import is emphasized at bottom right with Cancel beside it, separate from Export", function()
+    fixture()
+    click("Import")
+    local confirm, cancel = control("Import"), control("Cancel")
+    equal(confirm.template, "SharedGoldRedButtonSmallTemplate")
+    equal(confirm.point, "BOTTOMRIGHT")
+    equal(cancel.template, "SharedButtonSmallTemplate")
+    equal(cancel.point, "RIGHT")
+    equal(cancel.relativeTo, confirm)
+    equal(cancel.relativePoint, "LEFT")
+    assert(cancel.x < 0 and cancel.y == 0)
+    frame.transfer.textInput:EnterText(bookTransfer("Cancelled", "Hello"))
+    click("Cancel")
+    equal(frame.transfer:IsShown(), false)
+    equal(frame.selected, "Greeting")
+    equal(RPG.db.books.Cancelled, nil)
+    click("Export")
+    equal(visible(confirm), false)
+    equal(visible(cancel), false)
+    local close = control("Close")
+    click("Close")
+    click("Import")
+    equal(visible(close), false)
+    equal(visible(confirm), true)
+    equal(visible(cancel), true)
+    equal(frame.transfer.textInput:GetText(), "")
+end)
+
 test("failed import reports the input line without changing the edited book", function()
     fixture()
     edit(1); frame.phraseDialog.textInput:EnterText("Existing edit"); click("Apply")
@@ -584,7 +618,7 @@ test("failed import reports the input line without changing the edited book", fu
     equal(frame.selected, "Greeting")
     equal(popup, nil)
     equal(RPG.db.books.Greeting.phrases[1].text, "Existing edit")
-    click("Close")
+    click("Cancel")
     equal(frame.phrases[1].text, "Existing edit")
 end)
 

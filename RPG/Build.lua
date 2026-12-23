@@ -4,4 +4,4 @@ local _, RPG = ...
 RPG.CommsDebug = true
 
 -- Refresh this player-facing line for each release; startup adds the version.
-RPG.ReleaseSummary = "New: exchange greetings, goodbyes, thanks and congratulations with other RPG users. Reply automatically or choose a line! /rpg to configure."
+RPG.ReleaseSummary = "Use WoW macro conditions with /rpg to choose a book or switch between say and whisper. Apply now saves edits immediately."

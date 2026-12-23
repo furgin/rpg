@@ -558,8 +558,12 @@ local function createUI()
     local transferInput, transferScroll = textArea(panel, 24, -132, 710, 270)
     local transferStatus = label(panel, "", 24, -418, 710, 86, "GameFontHighlight")
     local exportText
-    local importButton, wholeButton, phrasesButton, selectButton
-    importButton = button(panel, "Import", 24, -520, 140, function()
+    local wholeButton, phrasesButton, selectButton
+    local function closeTransfer() transfer:Hide() end
+    local importButton = CreateFrame("Button", nil, panel, "SharedGoldRedButtonSmallTemplate")
+    importButton:SetPoint("BOTTOMRIGHT", -24, 18)
+    importButton:SetText("Import")
+    importButton:SetScript("OnClick", function()
         local imported, err = RPG.ImportPhrasebook(transferInput:GetText())
         if imported and not imported.name then
             imported, err = nil, "Import requires a whole book with a name. Use a Whole book export, including its header and settings."
@@ -574,6 +578,10 @@ local function createUI()
         refreshBooks(); loadBook(saved)
         status:SetText('Imported and saved "' .. displayText(saved) .. '".')
     end)
+    local cancelButton = CreateFrame("Button", nil, panel, "SharedButtonSmallTemplate")
+    cancelButton:SetPoint("RIGHT", importButton, "LEFT", -10, 0)
+    cancelButton:SetText("Cancel")
+    cancelButton:SetScript("OnClick", closeTransfer)
     local function showExport(include)
         local text, err = RPG.ExportPhrasebook(frame.selected, frame.book, include)
         exportText = text or ""
@@ -589,7 +597,7 @@ local function createUI()
     wholeButton = button(panel, "Whole book", 24, -94, 140, function() showExport(true) end)
     phrasesButton = button(panel, "Phrases only", 180, -94, 140, function() showExport(false) end)
     selectButton = button(panel, "Select all", 24, -520, 140, function() transferInput:SetFocus(); transferInput:HighlightText() end)
-    button(panel, "Close", 630, -520, 100, function() transfer:Hide() end)
+    local closeButton = button(panel, "Close", 630, -520, 100, closeTransfer)
     transferInput:SetScript("OnTextChanged", function(self, user)
         transferScroll:UpdateScrollChildRect()
         if not user then return end
@@ -605,7 +613,8 @@ local function createUI()
         transfer.mode = mode
         local importing = mode == "import"
         importButton:SetShown(importing)
-        for _, control in ipairs({ wholeButton, phrasesButton, selectButton }) do control:SetShown(not importing) end
+        cancelButton:SetShown(importing)
+        for _, control in ipairs({ wholeButton, phrasesButton, selectButton, closeButton }) do control:SetShown(not importing) end
         transferTitle:SetText(importing and "Import phrasebook" or "Export phrasebook")
         transferHelp:SetText(importing and ("Import creates and saves a new " .. RPG.ScopeLabel(frame.scope) .. " phrasebook using the name and settings in the text. Paste a whole-book export, then click Import.")
             or "Copy this text to share or edit outside WoW. Choose Whole book to import again, or Phrases only for an external tagged list.")

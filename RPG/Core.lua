@@ -90,6 +90,7 @@ function RPG.Initialize(saved, characterSaved)
                 if not validCooldown(book.cooldownSeconds) then book.cooldownSeconds = 0 end
                 if book.alwaysActive == nil then book.alwaysActive = book.ignoreSharedCooldown == true end
                 if type(book.alwaysActive) ~= "boolean" then book.alwaysActive = false end
+                book.weatherChange = book.weatherChange == true
                 book.ignoreSharedCooldown = nil
                 if not knownChoice(RPG.Categories, book.category) then book.category = "none" end
                 if not knownChoice(RPG.Categories, book.respondsTo) then book.respondsTo = "none" end
@@ -239,7 +240,7 @@ function RPG.BookNames(scope)
 end
 
 -- Validate everything before changing saved data.
-function RPG.BuildBook(name, chance, text, cooldown, alwaysActive, interaction)
+function RPG.BuildBook(name, chance, text, cooldown, alwaysActive, options)
     name = trim(name)
     if name == "" or #name > 64 or name:find('[%c"|]') then
         return nil, "Use a name of 1-64 bytes without double quotes, pipes, or control characters."
@@ -256,8 +257,11 @@ function RPG.BuildBook(name, chance, text, cooldown, alwaysActive, interaction)
     if alwaysActive ~= nil and type(alwaysActive) ~= "boolean" then
         return nil, "Always active must be true or false."
     end
-    local settings, interactionError = RPG.InteractionSettings(interaction)
+    local settings, interactionError = RPG.InteractionSettings(options)
     if not settings then return nil, interactionError end
+    if options and options.weatherChange ~= nil and type(options.weatherChange) ~= "boolean" then
+        return nil, "Weather change must be true or false."
+    end
     local phrases = {}
     if text ~= nil then
         local parsed, phraseError = RPG.ParsePhrases(text)
@@ -265,18 +269,19 @@ function RPG.BuildBook(name, chance, text, cooldown, alwaysActive, interaction)
         phrases = parsed
     end
     return { chance = chance, phrases = phrases, cooldownSeconds = seconds,
-        alwaysActive = alwaysActive == true, category = settings.category,
+        alwaysActive = alwaysActive == true, weatherChange = options ~= nil and options.weatherChange == true,
+        category = settings.category,
         respondsTo = settings.respondsTo, replyMode = settings.replyMode }, nil, name
 end
 
-function RPG.SaveBook(oldName, name, chance, text, cooldown, scope, alwaysActive, interaction)
+function RPG.SaveBook(oldName, name, chance, text, cooldown, scope, alwaysActive, options)
     scope = scope or "global"
     local books = RPG.Books(scope)
     local oldBook = oldName and books[oldName]
     if cooldown == nil and type(oldBook) == "table" then cooldown = oldBook.cooldownSeconds end
     if alwaysActive == nil and type(oldBook) == "table" then alwaysActive = oldBook.alwaysActive end
-    if interaction == nil and type(oldBook) == "table" then interaction = oldBook end
-    local book, err, cleanName = RPG.BuildBook(name, chance, text, cooldown, alwaysActive, interaction)
+    if options == nil and type(oldBook) == "table" then options = oldBook end
+    local book, err, cleanName = RPG.BuildBook(name, chance, text, cooldown, alwaysActive, options)
     if not book then return nil, err end
     -- Settings-only edits keep the existing lines. A new book starts empty.
     if text == nil and type(oldBook) == "table" then book.phrases = oldBook.phrases end
@@ -318,21 +323,25 @@ function RPG.DeleteBook(name, scope)
     session.lastAttemptByBook[name] = nil
 end
 
-function RPG.Roll(book, rng, targetType, targetName, targetReaction, targetSocial)
+function RPG.RollChance(book, rng)
     if type(book) ~= "table" or type(book.phrases) ~= "table" then
-        return nil, "invalid"
+        return "invalid"
     end
-    if #book.phrases == 0 then return nil, "empty" end
-    if book.alwaysActive == true then return RPG.PickPhrase(book, rng, targetType, targetName, targetReaction, targetSocial) end
+    if #book.phrases == 0 then return "empty" end
+    if book.alwaysActive == true then return "pass" end
     if type(book.chance) ~= "number" or book.chance ~= book.chance
         or book.chance < 0 or book.chance > 100 then
-        return nil, "invalid"
+        return "invalid"
     end
-    if book.chance == 0 then return nil, "miss" end
-    rng = rng or math.random
-    local roll = rng() * 100
-    if roll >= book.chance then return nil, "miss", roll end
-    local phrase, result = RPG.PickPhrase(book, rng, targetType, targetName, targetReaction, targetSocial)
+    if book.chance == 0 then return "miss" end
+    local roll = (rng or math.random)() * 100
+    return roll < book.chance and "pass" or "miss", roll
+end
+
+function RPG.Roll(book, rng, ...)
+    local status, roll = RPG.RollChance(book, rng)
+    if status ~= "pass" then return nil, status, roll end
+    local phrase, result = RPG.PickPhrase(book, rng, ...)
     return phrase, result, roll
 end
 

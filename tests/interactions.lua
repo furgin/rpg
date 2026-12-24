@@ -57,6 +57,12 @@ local function fixture(options)
         end,
     }
     Enum = { SendAddonMessageResult = { Success = 0, AddonMessageThrottle = 3 } }
+    Enum.WeatherType = { Clear = 0, Rain = 1, Snow = 2 }
+    state.weatherReads = 0
+    C_Weather = { GetCurrentWeather = function()
+        state.weatherReads = state.weatherReads + 1
+        return state.weather
+    end }
     C_Timer = { NewTimer = function(delay, callback)
         local timer = { at = state.now + delay, callback = callback }
         state.timers[#state.timers + 1] = timer
@@ -72,9 +78,12 @@ local function fixture(options)
     end
     RPGPhrasebooksDB, RPGPhrasebooksCharacterDB = { books = {} }, {}
     CreateFrame = function()
-        local frame = {}
-        function frame:RegisterEvent() end
-        function frame:UnregisterEvent() end
+        local frame = { events = {} }
+        function frame:RegisterEvent(event)
+            if event == "WEATHER_CHANGED" and options.noWeatherEvent then error("Unknown event") end
+            self.events[event] = true
+        end
+        function frame:UnregisterEvent(event) self.events[event] = nil end
         function frame:SetScript(_, callback) self.callback = callback end
         state.frame = frame
         return frame
@@ -85,6 +94,11 @@ local function fixture(options)
     end
     function state:emit(event, ...)
         self.frame.callback(self.frame, event, ...)
+    end
+    function state:changeWeather(kind, intensity)
+        self.weather = kind and { type = kind, intensity = intensity } or nil
+        assert(self.frame.events.WEATHER_CHANGED)
+        self:emit("WEATHER_CHANGED")
     end
     function state:echo(text, channel, recipient, guid)
         if channel == "WHISPER" then self:emit("CHAT_MSG_WHISPER_INFORM", text, recipient)
@@ -494,6 +508,174 @@ test("chance, cooldown and location settings control both offers and selected re
     equal(state.RPG.interactions:Reply(request, request.choices[1]), "cooldown")
     equal(#state.speech, 0)
     state:advance(6); state:receive(5); equal(state.prompt, nil)
+end)
+
+test("weather events skip login, loading screens, duplicates, unavailable data and changes inside a bucket", function()
+    local state = fixture()
+    state:save("Road", "[weather=clear] Sun\n[weather=rain] [intensity=light] Drizzle\n"
+        .. "[weather=rain] [intensity=medium] Rain\n[weather=snow] Snow", { weatherChange = true })
+    assert(state.frame.events.PLAYER_ENTERING_WORLD and state.frame.events.PLAYER_LEAVING_WORLD)
+    state:changeWeather(0)
+    state:emit("PLAYER_ENTERING_WORLD", true, false)
+    state:changeWeather(0, 0.9)
+    equal(#state.speech, 0); equal(state.draws, 0)
+    local reads = state.weatherReads
+    state:changeWeather(1, 0.1)
+    equal(state.weatherReads, reads + 1)
+    equal(state.speech[1].text, "Drizzle"); equal(state.speech[1].channel, "SAY")
+    state:changeWeather(1, 0.1)
+    state:changeWeather(1, 0.3)
+    state:changeWeather(nil)
+    state:changeWeather(1, nil)
+    state:changeWeather(1, 0.3)
+    equal(#state.speech, 1); equal(state.draws, 2)
+    state:changeWeather(1, 1 / 3)
+    equal(state.speech[2].text, "Rain")
+    state:changeWeather(2, 0.4)
+    equal(state.speech[3].text, "Snow")
+    state:changeWeather(0, 0)
+    equal(state.speech[4].text, "Sun")
+    state:emit("PLAYER_LEAVING_WORLD")
+    state:changeWeather(2, 0.6)
+    state:emit("PLAYER_ENTERING_WORLD", false, true)
+    state:changeWeather(2, 0.6)
+    equal(#state.speech, 4)
+end)
+
+test("first readable type and first known intensity establish a quiet weather baseline", function()
+    local state = fixture()
+    state:save("Road", "Outside", { weatherChange = true })
+    state:emit("PLAYER_ENTERING_WORLD")
+    state:changeWeather(nil)
+    state:changeWeather(99, 0.5)
+    state:changeWeather(1)
+    state:changeWeather(1, 0.5)
+    equal(state.draws, 0)
+    state:changeWeather(1, 1)
+    equal(#state.speech, 1)
+end)
+
+test("weather triggers are opt-in and choose one eligible book with Character precedence and name overrides", function()
+    local state = fixture()
+    local RPG = state.RPG
+    state:save("Road", "[weather=rain] Manual")
+    state:emit("PLAYER_ENTERING_WORLD")
+    state:changeWeather(0)
+    state:changeWeather(1, 0.3)
+    equal(state.draws, 0)
+    state:save("ROAD", "Disabled override", { scope = "character" })
+    state:save("A", "[weather=snow] Snow", { scope = "character", weatherChange = true })
+    state:save("B", "[weather=rain] [reaction=friendly] Rain, {target}!", { scope = "character",
+        weatherChange = true, category = "greeting", alwaysActive = true, chance = 0 })
+    state:save("C", "[weather=rain] Second", { scope = "character", weatherChange = true })
+    state:save("Global", "Global", { weatherChange = true })
+    state.echoOnSend = true
+    state:changeWeather(1, 0.75)
+    equal(#state.speech, 1); equal(state.speech[1].text, "Rain, Borin!")
+    equal(#state.sent, 0); equal(RPG.character.lastSay.book, "B")
+    state:changeWeather(2, 0.2)
+    equal(state.speech[2].text, "Snow")
+    state:changeWeather(0)
+    equal(state.speech[3].text, "Global")
+    RPG.DeleteBook("Global", "global")
+    RPG.db.books.Road.weatherChange = true
+    state:changeWeather(1, 0.2)
+    RPG.DeleteBook("B", "character"); RPG.DeleteBook("C", "character")
+    local draws = state.draws
+    state:changeWeather(1, 0.9)
+    equal(state.draws, draws)
+    RPG.DeleteBook("ROAD", "character")
+    state:changeWeather(1, 0.2)
+    equal(state.speech[#state.speech].text, "Manual")
+end)
+
+test("weather triggers respect chance, cooldowns, suppression and chat rejection without retrying", function()
+    local state = fixture()
+    local RPG = state.RPG
+    state:save("A", "First", { weatherChange = true, chance = 25, cooldown = 30 })
+    state:save("B", "Second", { weatherChange = true, alwaysActive = true })
+    state:emit("PLAYER_ENTERING_WORLD")
+    state:changeWeather(0)
+    state:changeWeather(1, 0.1)
+    equal(state.draws, 1); equal(#state.speech, 0)
+    state.roll, state.instance, RPG.db.disableInPvP = 0, "pvp", true
+    state:changeWeather(2, 0.5)
+    state.instance, RPG.db.disableInDungeons = "party", true
+    state:changeWeather(1, 0.2)
+    equal(state.draws, 1)
+    state.instance, state.rejectSpeech = nil, true
+    state:changeWeather(0)
+    state.rejectSpeech = false
+    state:changeWeather(0)
+    equal(#state.speech, 0); equal(RPG.character.lastAttemptAt, nil)
+    state.echoOnSend = true
+    RPG.SetGlobalCooldown(5)
+    state:changeWeather(1, 0.1)
+    equal(#state.speech, 1); equal(state.speech[1].text, "First")
+    equal(RPG.HandleCommand("say B"), "sent")
+    local draws = state.draws
+    state:changeWeather(1, 0.9)
+    state:advance(10)
+    state:changeWeather(2, 0.9)
+    equal(state.draws, draws)
+    state:advance(21)
+    state:changeWeather(2, 0.9)
+    equal(state.draws, draws)
+    state:changeWeather(0)
+    equal(#state.speech, 3)
+end)
+
+test("a client without the weather event still supports manual use", function()
+    local state = fixture({ noWeatherEvent = true })
+    equal(state.frame.events.WEATHER_CHANGED, nil)
+    state:save("Road", "[weather=snow] Snow", { weatherChange = true })
+    state.weather = { type = 2, intensity = 0.3 }
+    equal(state.RPG.HandleCommand("say Road"), "sent")
+    equal(state.speech[1].text, "Snow")
+end)
+
+test("weather respects chance, cooldowns and Always active across preview, say and whisper", function()
+    local state = fixture()
+    local RPG = state.RPG
+    state:save("Road", "[weather=rain] [intensity=heavy] Cover, {target}!", { chance = 25, cooldown = 30 })
+    state:save("Road", "[weather=snow] Snow!", { scope = "character", chance = 0, alwaysActive = true })
+    state.weather = { type = Enum.WeatherType.Rain, intensity = 0.9 }
+    equal(RPG.HandleCommand('say global "Road"'), "miss")
+    equal(state.weatherReads, 0)
+    RPG.HandleCommand('preview global "Road"')
+    assert(state:logged("Preview (chance ignored): Cover, Borin!"))
+    state.roll, state.weather.intensity = 0, 0.1
+    equal(RPG.HandleCommand('say global "Road"'), "nomatch")
+    equal(RPG.HandleCommand("say Road"), "nomatch")
+    equal(#state.speech, 0); equal(#state.sent, 0)
+    equal(RPG.character.lastAttemptAt, nil)
+    equal(RPG.character.lastAttemptByBook.Road, nil)
+    state.weather.intensity = 1
+    equal(RPG.HandleCommand('whisper global "Road"'), "sent")
+    equal(state.speech[1].text, "Cover, Borin!")
+    equal(state.speech[1].recipient, "Borin Stone")
+    equal(RPG.HandleCommand('say global "Road"'), "cooldown")
+    state.weather.type = Enum.WeatherType.Snow
+    equal(RPG.HandleCommand('say character "Road"'), "sent")
+    equal(state.speech[2].text, "Snow!")
+end)
+
+test("replies use local weather and recheck a prompted phrase before sending", function()
+    local state = fixture()
+    state:save("Response", "[weather=rain] Rain, {target}!\n[weather=snow] Snow!",
+        { respondsTo = "greeting", replyMode = "prompt" })
+    state.weather = { type = Enum.WeatherType.Rain, intensity = 0.5 }
+    state:receive()
+    local request = assert(state.prompt)
+    equal(#request.choices, 1); equal(request.choices[1], "Rain, Borin!")
+    state.weather.type = Enum.WeatherType.Snow
+    equal(state.RPG.interactions:Reply(request, request.choices[1]), "nomatch")
+    equal(#state.speech, 0)
+    state:advance(6)
+    state:receive(2)
+    equal(state.prompt.choices[1], "Snow!")
+    equal(state.RPG.interactions:Reply(state.prompt, "Snow!"), "sent")
+    equal(state.speech[1].text, "Snow!")
 end)
 
 test("reply conditions use the sender's readable target data and never another player's conditions", function()

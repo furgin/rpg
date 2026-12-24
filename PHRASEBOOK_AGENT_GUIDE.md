@@ -47,6 +47,9 @@ copy it into **Import** without downloading or opening a file.
    Otherwise proceed with reasonable defaults.
 4. **Choose the books and write the phrases.** For dialogue that varies by pet,
    stance, form, combat, or modifiers, see [Conditional macros](#conditional-macros).
+   For the player's current weather, use [weather tags](#weather-and-intensity)
+   within a book. For speech triggered by a change, also use the
+   [weather trigger](#automatic-weather-trigger).
    Follow the voice and content rules below. Use only the
    supported conditions and placeholder. Match the requested count; otherwise
    create 30 distinct phrases. Do not pad the count with superficial rewrites.
@@ -73,9 +76,9 @@ copy it into **Import** without downloading or opening a file.
 - A spell macro cannot confirm that a cast succeeded. Prefer lines about intent
   or the action being attempted; avoid asserting a kill, successful hit, heal,
   resurrection, or other outcome the add-on cannot verify.
-- Tailor target-specific claims with supported tags. Without a condition, a line
-  must make sense for any target the user could have at invocation. A book meant
-  to work without a target needs some lines with no conditions and no `{target}`.
+- Tailor target-specific claims with supported tags. A book meant to work without
+  a target needs some lines without target restrictions or `{target}`. Those
+  lines can still depend on the weather.
   Preserve deliberate restrictions when silence outside that context is desired.
 - Omit duplicate lines unless the user explicitly wants weighting. Every eligible
   entry has equal selection odds; repeating an entry increases its overall odds.
@@ -86,7 +89,7 @@ copy it into **Import** without downloading or opening a file.
 ## Whole-book transfer format
 
 Generate UTF-8 plain text. Start with the exact version header below, include
-each of the four required settings once, any optional social settings, then one
+each of the four required settings once, any optional weather or social settings, then one
 blank line and one phrase per line.
 The following is a complete, deliberately short example, not the default count:
 
@@ -112,6 +115,7 @@ I offer no gentle warning.
 | `chance` | A number from 0 to 100, in percent. Use a decimal point if needed, with no `%` suffix. `0` disables ordinary rolls; `100` passes the chance check. |
 | `cooldown` | Seconds from 0 to 86400; decimals are allowed. `0` disables this book's own cooldown. |
 | `always-active` | Exactly `true` or `false`. Default to `false`. When `true`, bypasses chance and both book and shared cooldown waits. |
+| `weather-change` (optional) | `true` enables public Say on weather type or intensity level changes. Default `false`. Only enable when the user requests automatic weather dialogue. |
 | `category` (optional) | `none`, `greeting`, `goodbye`, `thanks`, or `congratulations`. Default `none`. A confirmed manually invoked phrase notifies the selected player of this category through hidden addon messaging. |
 | `responds-to` (optional) | One of the same category values. Default `none`. Matches an incoming categorized interaction from another RPG user. |
 | `reply-mode` (optional) | `ignore` (default), `prompt` (recipient chooses a line), or `auto` (random automatic reply, with a prompt if chat rejects the send). |
@@ -123,13 +127,14 @@ Use the user's explicit settings. Otherwise use these generation defaults:
 | --- | --- | --- | --- |
 | Frequently pressed spell or combat macro | `5` | `30` | `false` |
 | Deliberately invoked greeting or other occasional social line | `100` | `0` | `false` |
+| Automatic comment when the weather changes | `100` | `60` | `false` |
 | Frequency is unclear | `5` | `30` | `false` |
 
 These are authoring defaults, not enforced add-on defaults. Chance is checked
 per eligible invocation, not per second or per successful spell. The account's
 shared cooldown can still delay a book with `chance: 100` and `cooldown: 0`.
 Use `always-active: true` only when the user wants to bypass chance and both
-cooldown waits. Target conditions, unavailable names, location suppression, and
+cooldown waits. Phrase conditions, unavailable names, location suppression, and
 WoW chat restrictions still apply. Always active sends also restart the shared
 cooldown for ordinary books.
 
@@ -156,21 +161,23 @@ their own response book; the sender does not supply their reply text.
 
 ## Phrase syntax
 
-For example, a line using all three condition groups is:
+This line combines all five condition groups.
 
 ```text
-[target=humanoid,undead] [reaction=friendly,neutral] [social=guild,recent-group] Good to see you, {target}!
+[target=humanoid,undead] [reaction=friendly,neutral] [social=guild,recent-group] [weather=rain] [intensity=heavy] Under the awning, {target}!
 ```
 
 Each tag is optional. Use each tag at most once per line. Write tags in
-`target`, `reaction`, `social` order for consistency. Separate tags from text
-with a space. Tags are metadata and are never spoken.
+`target`, `reaction`, `social`, `weather`, `intensity` order for consistency.
+Separate tags from text with a space. Tags are metadata and are never spoken.
 
 | Tag | All supported values |
 | --- | --- |
 | `target` | `beast`, `dragonkin`, `demon`, `elemental`, `giant`, `undead`, `humanoid`, `critter`, `mechanical`, `not-specified`, `totem`, `non-combat-pet`, `gas-cloud`, `wild-pet`, `aberration` |
 | `reaction` | `friendly`, `neutral`, `hostile` |
 | `social` | `guild`, `recent-group` |
+| `weather` | `clear`, `rain`, `snow`, `sandstorm`, `miscellaneous` |
+| `intensity` | `light`, `medium`, `heavy` |
 
 - Commas within one tag mean **OR**. Different tags on the same line mean **AND**.
   For example, `[target=humanoid,undead] [reaction=friendly,neutral] Hello, {target}!`
@@ -184,13 +191,83 @@ with a space. Tags are metadata and are never spoken.
   matches a player recognized by the client's Recent Allies data, not every
   current group member. Neither condition matches NPCs or pets. Missing or
   unavailable relationship data does not qualify that relationship.
-- Tags apply to the current selected target, including when the macro casts at
-  a mouseover, focus, or the player. Do not assume the spell recipient and selected
-  target are the same. Missing target data cannot satisfy the corresponding tag.
+- The three target-related tags use the selected target, even when the spell
+  is cast at a mouseover, focus, or the player. Missing target data cannot
+  satisfy the corresponding tag.
 - Unrestricted lines remain in the same random pool as matching restricted
   lines. A more specific line has no priority. If nothing is usable, RPG is silent.
 - There are no negative conditions or tags for spell, race, class, faction,
   location, health, combat state, cast success, or no target. Do not invent any.
+
+### Weather and intensity
+
+Use `[weather=...]` and `[intensity=...]` at the start of phrase lines only.
+Keep them out of book settings and WoW macro branches. Use one book for the
+same action across different weather conditions when the settings are shared.
+RPG checks the speaking player's local weather when choosing a line, including
+for previews and replies. Weather tags alone never trigger speech.
+Avoid lines that assume a storm just started or ended.
+
+RPG versions through 1.2.0 reject weather tags on import. If the player uses
+one of those versions, explain that weather matching requires an updated build.
+
+```text
+[weather=clear] I can see the pass from here.
+[weather=rain] [intensity=light] A few drops won't slow us down.
+[weather=rain,snow] [intensity=medium,heavy] Pull your hood up tight.
+[weather=sandstorm] Cover your mouth and keep low.
+[intensity=heavy] We'd best find shelter.
+[reaction=friendly] [weather=snow] Mind the ice, {target}.
+```
+
+- Omit `intensity` to accept any strength. Clear skies have no intensity, so
+  never require an intensity for `[weather=clear]`. `miscellaneous` is a specific
+  type reported by WoW. Do not infer fog or thunder from it.
+- For non-clear weather, RPG splits the 0–1 reading into thirds. Light is
+  below 1/3, medium starts at 1/3, and heavy starts at 2/3. An intensity-only
+  line must make sense for every non-clear type, including sandstorms.
+- A missing weather reading cannot match weather tags. A known type can still
+  match if only the intensity is unavailable. Include an unrestricted line if
+  the player wants dialogue in any weather. It also competes with matching
+  weather lines, so omit it if the book should speak only in specific conditions.
+
+### Automatic weather trigger
+
+If the player asks to **speak when the weather changes**, add `weather-change: true`
+in the book header. If they ask for dialogue appropriate to the weather when
+they invoke a book, omit this setting and use phrase tags only. If their intent
+is unclear, ask whether they want automatic public speech or manual use.
+
+Here is a short complete import for automatic dialogue.
+
+```text
+# RPG Phrasebook 1
+name: Weather Watch
+chance: 100
+cooldown: 60
+always-active: false
+weather-change: true
+
+[weather=clear] The road looks brighter already.
+[weather=rain] [intensity=light] Just a few drops. Keep walking.
+[weather=rain] [intensity=medium,heavy] Let's find a dry spot.
+[weather=snow] Watch your footing.
+[weather=sandstorm] Pull your scarf over your mouth.
+```
+
+- Importing this setting enables **Say when weather changes**. Tell the player
+  it attempts a public `/say`, needs no macro, and can be disabled in **Book
+  settings**. WoW may block automatic chat. No whisper or social notification
+  is sent by the trigger.
+- A different type or a change between light, medium, and heavy can trigger
+  speech. The first reading after entering the world is silent. Tags match
+  the new conditions. There is no tag for the previous weather or direction
+  of change. A rain line can qualify when rain gets lighter or heavier.
+- Prefer a single weather book. Only the first enabled book with eligible
+  phrases gets an attempt, in Character then Global order, alphabetically
+  within each scope. A same-named Character book overrides Global. Chance,
+  cooldowns and location restrictions still apply as usual. Include lines
+  for clear skies only if the player wants a comment when the weather clears.
 
 ### Target names and length limits
 
@@ -227,9 +304,8 @@ Use literal characters in the transfer, not JSON or Lua string escapes.
 
 ## Conditional macros
 
-Use one book when the dialogue varies by the selected target's creature type,
-attitude, or social relationship and shares the same settings. Put the supported
-`[target=...]`, `[reaction=...]`, or `[social=...]` tags on the relevant lines.
+Use one book when the dialogue varies by target or local weather and shares the
+same settings. Put the supported [phrase tags](#phrase-syntax) on the relevant lines.
 An unrestricted phrase can still be chosen alongside a matching tagged phrase.
 
 For distinct dialogue based on the player's **active pet, stance, form, modifier
@@ -278,7 +354,7 @@ Use the exact book name in each macro branch.
   or fallback, RPG stays silent. A chance miss, cooldown, invalid whisper
   recipient, or lack of eligible phrases never causes a second branch to run.
 - A unit selector such as `@mouseover` can affect the branch match. RPG still
-  uses the selected target for phrase conditions, whisper delivery, and
+  uses the selected target for target conditions, whisper delivery, and
   `{target}`. Do not promise mouseover whispers.
 - Keep the entire macro within 255 characters including spaces, newlines, and
   other commands. Use short, unambiguous book names without semicolons. WoW
@@ -327,8 +403,9 @@ Warrior stance selection.
   blank line after the settings. The user should be able to copy a single block
   and paste it straight into **Import**.
 - For multiple books, give each complete import in its own copyable `text`
-  block. Follow the last book with a **separate copyable macro block** that
-  selects between them. Identify the intended import scopes outside the blocks.
+  block. For macro selection, follow the last book with a **separate copyable
+  macro block**. An automatic weather trigger needs no macro. Identify the
+  intended import scopes outside the blocks.
   The macro goes in WoW's macro editor. Never append it to an import.
 - Do not require a download, attachment, link, or local file. Only provide a file
   if the user asks for one. Include the full text in chat as well unless the user
@@ -352,15 +429,16 @@ fetch source code, install tools, or execute a validator:
 2. The requested phrase count is met, with no unintended duplicate entries.
 3. The header is exact, all four settings occur once and have valid values, the
    name meets its byte and character limits, and a blank line precedes the body.
-   Any optional category/reply settings occur at most once and use documented
-   values. For phrases-only output, none of this metadata is present.
+   Optional weather and social settings occur at most once and use documented
+   values. Verify that automatic public speech was requested before enabling it.
+   For phrases-only output, none of this metadata is present.
 4. Every nonblank body line is one intended phrase. All tags and values are
    supported, no tag repeats on a line, and each tagged line has spoken text.
 5. Only `{target}` is used for substitution. Leading literals are escaped, spoken
    text fits the UTF-8 byte limit, and there is room for name expansion.
-6. The intended target contexts have usable lines. Where requested, there are
-   fallbacks that need neither target data nor a name. No fallback contradicts
-   the user's intent to restrict the book to particular targets.
+6. The intended targets and weather have usable lines. Clear skies never
+   require an intensity. Include general lines only if they fit the requested
+   behavior, including when no target or weather data is available.
 7. Import text contains no explanations, sources, macros, comments, Markdown
    wrappers, or additional settings.
 8. Pet-specific book names distinguish each pet or family in the same scope.
@@ -388,9 +466,9 @@ Provide these steps outside the payload when the response format permits:
    splitting Unicode characters to fit the suffix within 64 bytes. A successful
    import saves the new book immediately and selects it in the main editor.
    Click **Apply** in **Book settings** to save later changes immediately.
-4. Target something appropriate and use **Preview** to check lines privately.
-   Preview obeys conditions but ignores chance and cooldowns. Try several target
-   contexts; previewing one random line does not exercise the whole book.
+4. Use **Preview** to check lines privately. Preview obeys the current target
+   and weather conditions but ignores chance and cooldowns. Try again under
+   different conditions to check other lines.
 5. For multiple books, repeat the import for each block. Paste the separate
    macro into WoW's macro editor and update any names that acquired numbered
    suffixes on import. For one book, you can also copy the editor's scoped

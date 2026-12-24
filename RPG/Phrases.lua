@@ -11,7 +11,7 @@ local targetTypeIDs = {
 local targetTypesByID = {}
 for name, id in pairs(targetTypeIDs) do targetTypesByID[id] = name end
 RPG.ConditionGroups = {
-    { key = "target", field = "targetTypes", label = "Creature type", options = {
+    { key = "target", field = "targetTypes", label = "Creature type", valueLabel = "target type", options = {
         { value = "beast", label = "Beast" }, { value = "dragonkin", label = "Dragonkin" },
         { value = "demon", label = "Demon" }, { value = "elemental", label = "Elemental" },
         { value = "giant", label = "Giant" }, { value = "undead", label = "Undead" },
@@ -21,17 +21,31 @@ RPG.ConditionGroups = {
         { value = "gas-cloud", label = "Gas cloud" }, { value = "wild-pet", label = "Wild pet" },
         { value = "aberration", label = "Aberration" },
     } },
-    { key = "reaction", field = "reactions", label = "Attitude", options = {
+    { key = "reaction", field = "reactions", label = "Attitude", valueLabel = "reaction", options = {
         { value = "friendly", label = "Friendly" }, { value = "neutral", label = "Neutral" },
         { value = "hostile", label = "Hostile" },
     } },
-    { key = "social", field = "social", label = "Relationship", options = {
+    { key = "social", field = "social", label = "Relationship", valueLabel = "social relationship", options = {
         { value = "guild", label = "Guildmate" }, { value = "recent-group", label = "Recent ally" },
     } },
+    { key = "weather", field = "weatherTypes", label = "Weather", valueLabel = "weather type", options = {
+        { value = "clear", label = "Clear", enum = "Clear" },
+        { value = "rain", label = "Rain", enum = "Rain" },
+        { value = "snow", label = "Snow", enum = "Snow" },
+        { value = "sandstorm", label = "Sandstorm", enum = "Sandstorm" },
+        { value = "miscellaneous", label = "Miscellaneous", enum = "Miscellaneous" },
+    } },
+    { key = "intensity", field = "intensities", label = "Weather intensity", valueLabel = "weather intensity", options = {
+        { value = "light", label = "Light" }, { value = "medium", label = "Medium" },
+        { value = "heavy", label = "Heavy" },
+    } },
 }
-local reactionTypes, socialTypes = {}, {}
-for _, option in ipairs(RPG.ConditionGroups[2].options) do reactionTypes[option.value] = true end
-for _, option in ipairs(RPG.ConditionGroups[3].options) do socialTypes[option.value] = true end
+local groupsByKey = {}
+for _, group in ipairs(RPG.ConditionGroups) do
+    groupsByKey[group.key] = group
+    group.allowed = {}
+    for _, option in ipairs(group.options) do group.allowed[option.value] = true end
+end
 -- These first names need a surname to make sense when addressing someone.
 local fullTargetNamePrefixes = {
     a = true, an = true, the = true,
@@ -90,6 +104,30 @@ local function publicAPIResult(api, ...)
     return value
 end
 
+local function intensityBucket(value)
+    if issecretvalue and issecretvalue(value) then return nil end
+    if type(value) ~= "number" or not (value >= 0 and value <= 1) then return nil end
+    if value < 1 / 3 then return "light" end
+    if value < 2 / 3 then return "medium" end
+    return "heavy"
+end
+
+function RPG.CurrentWeather()
+    local types = Enum and Enum.WeatherType
+    if type(types) ~= "table" or type(C_Weather) ~= "table" then return end
+    local info = publicAPIResult(C_Weather.GetCurrentWeather)
+    if type(info) ~= "table" then return end
+    local kind = info.type
+    if (issecretvalue and issecretvalue(kind)) or type(kind) ~= "number" then return end
+    for _, option in ipairs(groupsByKey.weather.options) do
+        if kind == types[option.enum] then
+            local weather = { type = option.value }
+            if weather.type ~= "clear" then weather.intensity = intensityBucket(info.intensity) end
+            return weather
+        end
+    end
+end
+
 function RPG.WhisperTarget()
     if publicAPIResult(UnitIsPlayer, "target") ~= true then return nil end
     local guid = publicAPIResult(UnitGUID, "target")
@@ -124,35 +162,29 @@ function RPG.MigratePhrases(phrases)
 end
 
 local function parseLine(line)
-    local text, conditions = trim(line), {}
+    local text, phrase = trim(line), {}
     while text:sub(1, 1) == "[" do
         local tag, rest = text:match("^%[([^%]]*)%]%s*(.*)$")
         if not tag then return nil, "Unclosed condition tag; use [target=undead] Text." end
         local key, values = tag:match("^%s*([%a][%w_-]*)%s*=%s*(.-)%s*$")
-        if not key then return nil, "Use [target=undead], [reaction=friendly] or [social=guild], or \\[ for a literal leading bracket." end
+        if not key then return nil, "Use a condition like [target=undead] or [weather=rain], or \\[ for a literal leading bracket." end
         key = key:lower()
-        local allowed, valueLabel
-        if key == "target" then
-            allowed, valueLabel = targetTypeIDs, "target type"
-        elseif key == "reaction" then
-            allowed, valueLabel = reactionTypes, "reaction"
-        elseif key == "social" then
-            allowed, valueLabel = socialTypes, "social relationship"
-        else
-            return nil, 'Unknown condition "' .. key .. '"; use target, reaction or social.'
+        local group = groupsByKey[key]
+        if not group then
+            return nil, 'Unknown condition "' .. key .. '". Use target, reaction, social, weather or intensity.'
         end
-        if conditions[key] then return nil, "Duplicate " .. key .. " condition; use commas for alternatives." end
+        if phrase[group.field] then return nil, "Duplicate " .. key .. " condition; use commas for alternatives." end
         local entries = {}
         local seen = {}
         for value in (values .. ","):gmatch("(.-),") do
             value = trim(value):lower()
-            if value == "" then return nil, "Empty " .. valueLabel .. "; list one or more comma-separated values." end
-            if not allowed[value] then return nil, 'Unknown ' .. valueLabel .. ' "' .. value .. '".' end
+            if value == "" then return nil, "Empty " .. group.valueLabel .. "; list one or more comma-separated values." end
+            if not group.allowed[value] then return nil, 'Unknown ' .. group.valueLabel .. ' "' .. value .. '".' end
             if not seen[value] then
                 entries[#entries + 1], seen[value] = value, true
             end
         end
-        conditions[key] = entries
+        phrase[group.field] = entries
         text = trim(rest)
     end
     -- Escape leading brackets/backslashes so legacy text can always round-trip.
@@ -161,7 +193,8 @@ local function parseLine(line)
     if #text > 255 or text:find("%c") then
         return nil, "Phrase text must be at most 255 bytes and contain no control characters."
     end
-    return { text = text, targetTypes = conditions.target, reactions = conditions.reaction, social = conditions.social }
+    phrase.text = text
+    return phrase
 end
 
 function RPG.ParsePhrases(text)
@@ -188,30 +221,33 @@ local function validConditionList(values, allowed)
     return true
 end
 
+local unrestricted = {}
 local function phraseFields(phrase)
-    local text, targets, reactions, social
+    local text
     if type(phrase) == "string" then
-        text = phrase -- Also accept legacy entries supplied during a session.
+        text, phrase = phrase, unrestricted -- Legacy entries supplied during a session.
     elseif type(phrase) == "table" then
-        text, targets, reactions, social = phrase.text, phrase.targetTypes, phrase.reactions, phrase.social
+        text = phrase.text
     end
     if type(text) ~= "string" or text == "" or #text > 255 or text:find("%c") then return nil end
-    if not validConditionList(targets, targetTypeIDs) or not validConditionList(reactions, reactionTypes)
-        or not validConditionList(social, socialTypes) then return nil end
-    return text, targets, reactions, social
+    for _, group in ipairs(RPG.ConditionGroups) do
+        if not validConditionList(phrase[group.field], group.allowed) then return nil end
+    end
+    return text, phrase
 end
 
 function RPG.FormatPhrases(phrases)
     if type(phrases) ~= "table" then return nil, "This phrasebook has invalid saved phrases." end
     local lines = {}
     for index, phrase in ipairs(phrases) do
-        local text, targets, reactions, social = phraseFields(phrase)
+        local text, fields = phraseFields(phrase)
         if not text then return nil, "Phrase " .. index .. " has invalid saved data." end
         if text:sub(1, 1) == "[" or text:sub(1, 1) == "\\" then text = "\\" .. text end
         local tags = {}
-        if targets then tags[#tags + 1] = "[target=" .. table.concat(targets, ",") .. "]" end
-        if reactions then tags[#tags + 1] = "[reaction=" .. table.concat(reactions, ",") .. "]" end
-        if social then tags[#tags + 1] = "[social=" .. table.concat(social, ",") .. "]" end
+        for _, group in ipairs(RPG.ConditionGroups) do
+            local values = fields[group.field]
+            if values then tags[#tags + 1] = "[" .. group.key .. "=" .. table.concat(values, ",") .. "]" end
+        end
         if #tags > 0 then text = table.concat(tags, " ") .. " " .. text end
         lines[#lines + 1] = text
     end
@@ -247,16 +283,21 @@ local function matchesSocial(values, current)
     return false
 end
 
-function RPG.EligiblePhrases(book, targetType, targetName, targetReaction, targetSocial)
+function RPG.EligiblePhrases(book, targetType, targetName, targetReaction, targetSocial, weather)
     if type(book) ~= "table" or type(book.phrases) ~= "table" then return nil end
     targetName = readableTargetName(targetName)
     if issecretvalue and issecretvalue(targetReaction) then targetReaction = nil end
     local eligible = {}
     for _, phrase in ipairs(book.phrases) do
-        local text, targets, reactions, social = phraseFields(phrase)
+        local text, fields = phraseFields(phrase)
         if not text then return nil end
-        if matchesCondition(targets, targetType) and matchesCondition(reactions, targetReaction)
-            and matchesSocial(social, targetSocial) then
+        -- Use one reading for the entire pool, including when the API is unavailable.
+        if not weather and (fields.weatherTypes or fields.intensities) then
+            weather = RPG.CurrentWeather() or {}
+        end
+        if matchesCondition(fields.targetTypes, targetType) and matchesCondition(fields.reactions, targetReaction)
+            and matchesSocial(fields.social, targetSocial) and matchesCondition(fields.weatherTypes, weather and weather.type)
+            and matchesCondition(fields.intensities, weather and weather.intensity) then
             local expanded = expandPhrase(text, targetName)
             if expanded then eligible[#eligible + 1] = expanded end
         end
@@ -279,7 +320,7 @@ function RPG.PreviewBook(book)
     elseif result == "empty" then
         RPG.Print("This phrasebook is empty. Use /rpg to add a phrase.")
     elseif result == "nomatch" then
-        RPG.Print("No phrases match the current target. Check its type, reaction, social relationships, name and the 255-byte message limit, or add a plain phrase.")
+        RPG.Print("No phrases match the current target and weather. Check the conditions, target name and 255-byte message limit, or add a plain phrase.")
     else
         RPG.Print("This phrasebook needs editing. Use /rpg.")
     end

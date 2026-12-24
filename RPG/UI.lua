@@ -230,13 +230,13 @@ local function createUI()
         selectPhrase(index)
     end
 
-    local phraseDialog = dialog("Edit phrase", 600, 440)
+    local phraseDialog = dialog("Edit phrase", 600, 480)
     frame.phraseDialog = phraseDialog
     local phrasePanel = phraseDialog.panel
     label(phrasePanel, "Spoken text", 24, -56)
     local phraseInput, textScroll = textArea(phrasePanel, 20, -78, 560, 82)
     local byteCount = label(phrasePanel, "", 220, -180, 340, nil, "GameFontHighlightSmall")
-    local phraseStatus = label(phrasePanel, "", 24, -374, 550, 22, "GameFontHighlightSmall")
+    local phraseStatus = label(phrasePanel, "", 24, -404, 550, 22, "GameFontHighlightSmall")
     phraseDialog.textInput, phraseDialog.status, phraseDialog.selectors = phraseInput, phraseStatus, {}
     button(phrasePanel, "Insert target name", 24, -170, 165, function() phraseInput:SetFocus(); phraseInput:Insert("{target}") end)
     local menu = CreateFrame("Frame", nil, phraseDialog, "BackdropTemplate")
@@ -268,7 +268,7 @@ local function createUI()
     local menuDone = button(menu, "Done", 246, -60, 100, function() menu:Hide() end)
     for index, definition in ipairs(RPG.ConditionGroups) do
         local group = definition
-        local y = -236 - (index - 1) * 42
+        local y = -210 - (index - 1) * 34
         label(phrasePanel, group.label, 24, y - 7, 150)
         local selector
         selector = button(phrasePanel, "Any", 180, y, 396, function()
@@ -316,12 +316,15 @@ local function createUI()
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:SetText(group.label)
             GameTooltip:AddLine(conditionText(group), 1, 1, 1, true)
+            if group.key == "intensity" then
+                GameTooltip:AddLine("Clear skies have no intensity. Choose Any to include clear weather.", 1, 0.82, 0, true)
+            end
             GameTooltip:Show()
         end)
         selector:SetScript("OnLeave", function() GameTooltip:Hide() end)
         phraseDialog.selectors[group.key] = selector
     end
-    label(phrasePanel, "Any choice within a group may match. All restricted groups must match.", 24, -354, 550, nil, "GameFontHighlightSmall")
+    label(phrasePanel, "Any choice within a group may match. All restricted groups must match.", 24, -382, 550, nil, "GameFontHighlightSmall")
     phraseInput:SetScript("OnTextChanged", function(self)
         textScroll:UpdateScrollChildRect()
         byteCount:SetText(#self:GetText() .. " / 255 UTF-8 bytes")
@@ -333,14 +336,14 @@ local function createUI()
         showPhrases(book, math.min(index, #book.phrases))
         status:SetText(candidate and "Phrase saved." or "Phrase deleted.")
     end
-    local deletePhrase = button(phrasePanel, "Delete phrase", 24, -406, 120, function()
+    local deletePhrase = button(phrasePanel, "Delete phrase", 24, -436, 120, function()
         if phraseDialog.index then updatePhrase(phraseDialog.index, nil) end
     end)
-    button(phrasePanel, "Apply", 346, -406, 110, function()
+    button(phrasePanel, "Apply", 346, -436, 110, function()
         phraseDialog.working.text = phraseInput:GetText()
         updatePhrase(phraseDialog.index or (#frame.phrases + 1), phraseDialog.working)
     end)
-    button(phrasePanel, "Cancel", 466, -406, 110, function() phraseDialog:Hide() end)
+    button(phrasePanel, "Cancel", 466, -436, 110, function() phraseDialog:Hide() end)
     phraseDialog:SetScript("OnHide", function() menu:Hide(); phraseInput:ClearFocus(); phraseDialog.working = nil end)
     menu:Hide()
     openPhrase = function(index)
@@ -361,7 +364,7 @@ local function createUI()
     local addButton = button(frame, "Add phrase", 760, -124, 120, function() openPhrase(nil) end)
 
     local deleteButton, deleteBookButton, moveButton, loadBook, refreshBooks
-    local bookDialog = dialog("Book settings", 480, 470)
+    local bookDialog = dialog("Book settings", 480, 520)
     frame.bookDialog = bookDialog
     local bookPanel = bookDialog.panel
     label(bookPanel, "Name", 24, -58)
@@ -383,8 +386,11 @@ local function createUI()
         end
     end
     alwaysActive = check(bookPanel, "Always active (bypass chance and cooldowns)", 18, -116, refreshChanceFields)
-    local bookStatus = label(bookPanel, "", 24, -356, 430, 62, "GameFontHighlightSmall")
-    frame.fields = { name = nameInput, chance = chanceInput, cooldown = cooldownInput, alwaysActive = alwaysActive }
+    local weatherChange = check(bookPanel, "Say when weather changes", 18, -346)
+    label(bookPanel, "Triggers on a change in weather type or intensity level.", 46, -375, 410, 20, "GameFontHighlightSmall")
+    local bookStatus = label(bookPanel, "", 24, -404, 430, 62, "GameFontHighlightSmall")
+    frame.fields = { name = nameInput, chance = chanceInput, cooldown = cooldownInput,
+        alwaysActive = alwaysActive, weatherChange = weatherChange }
     local selectors = {}
     local function bookChoice(key, caption, choices, y)
         label(bookPanel, caption, 24, y - 7, 140)
@@ -430,6 +436,7 @@ local function createUI()
         chanceInput:SetText(tostring(settings.chance or 5))
         cooldownInput:SetText(tostring(settings.cooldownSeconds))
         alwaysActive:SetChecked(settings.alwaysActive)
+        weatherChange:SetChecked(settings.weatherChange == true)
         category:SetValue(settings.category or "none")
         respondsTo:SetValue(settings.respondsTo or "none")
         replyMode:SetValue(settings.replyMode or "ignore")
@@ -440,17 +447,18 @@ local function createUI()
         showDialog(bookDialog)
         nameInput:SetFocus()
     end
-    button(bookPanel, "Apply", 236, -430, 100, function()
-        local interaction = { category = category:GetValue(), respondsTo = respondsTo:GetValue(), replyMode = replyMode:GetValue() }
+    button(bookPanel, "Apply", 236, -480, 100, function()
+        local settings = { category = category:GetValue(), respondsTo = respondsTo:GetValue(),
+            replyMode = replyMode:GetValue(), weatherChange = weatherChange:GetChecked() and true or false }
         local oldName = not bookDialog.creating and frame.selected or nil
         local name, err = RPG.SaveBook(oldName, nameInput:GetText(), chanceInput:GetText(), nil,
-            cooldownInput:GetText(), frame.scope, alwaysActive:GetChecked() and true or false, interaction)
+            cooldownInput:GetText(), frame.scope, alwaysActive:GetChecked() and true or false, settings)
         if not name then bookStatus:SetText(err); return end
         refreshBooks()
         loadBook(name, oldName and frame.phraseIndex)
         if oldName and oldName ~= name then status:SetText("Renamed. Update macros that used the previous name.") end
     end)
-    button(bookPanel, "Cancel", 346, -430, 110, function() bookDialog:Hide() end)
+    button(bookPanel, "Cancel", 346, -480, 110, function() bookDialog:Hide() end)
     bookDialog:SetScript("OnHide", function()
         nameInput:ClearFocus(); chanceInput:ClearFocus(); cooldownInput:ClearFocus()
         for _, flyout in ipairs(selectors) do flyout:Hide() end
@@ -478,8 +486,9 @@ local function createUI()
         local valid, err
         if book then valid, err = RPG.FormatPhrases(book.phrases) end
         heading:SetText(displayText(name or "No phrasebook selected"))
-        settingsSummary:SetText(book and (book.alwaysActive and "Always active - chance and cooldowns bypassed"
-            or ("Chance " .. (book.chance or 5) .. "%   |   Book cooldown " .. book.cooldownSeconds .. " sec")) or "")
+        settingsSummary:SetText(book and ((book.alwaysActive and "Always active - chance and cooldowns bypassed"
+            or ("Chance " .. (book.chance or 5) .. "%   |   Book cooldown " .. book.cooldownSeconds .. " sec"))
+            .. (book.weatherChange and "   |   Say on weather change" or "")) or "")
         empty:SetText(err or (book and "No phrases yet. Click Add phrase to write the first one."
             or "Choose New phrasebook or Import to get started."))
         addButton:SetEnabled(valid ~= nil)
@@ -529,7 +538,7 @@ local function createUI()
     end
     button(frame, "New phrasebook", 20, -470, 190, function() openBookSettings(true) end)
     previewButton = button(frame, "Preview", 248, -578, 110, function()
-        status:SetText(RPG.PreviewBook(frame.book) and "Preview printed privately in chat." or "No preview available. Check your target and private chat.")
+        status:SetText(RPG.PreviewBook(frame.book) and "Preview printed privately in chat." or "No preview available. Check your target, weather and private chat.")
     end)
     local function deleteSelectedBook()
         local name, scope = frame.selected, frame.scope
@@ -539,7 +548,7 @@ local function createUI()
             RPG.DeleteBook(name, scope); refreshBooks(); loadBook(RPG.BookNames(frame.scope)[1])
         end)
     end
-    deleteButton = button(bookPanel, "Delete book", 24, -430, 120, deleteSelectedBook)
+    deleteButton = button(bookPanel, "Delete book", 24, -480, 120, deleteSelectedBook)
     deleteBookButton = button(frame, "Delete phrasebook", 20, -614, 190, deleteSelectedBook)
     moveButton = button(frame, "Move to Character", 20, -578, 190, function()
         local name, scope = frame.selected, frame.scope
@@ -576,7 +585,8 @@ local function createUI()
             imported.cooldownSeconds, frame.scope, imported.alwaysActive, imported)
         if not saved then transferStatus:SetText("Import failed: " .. saveError); return end
         refreshBooks(); loadBook(saved)
-        status:SetText('Imported and saved "' .. displayText(saved) .. '".')
+        status:SetText('Imported and saved "' .. displayText(saved) .. '".'
+            .. (imported.weatherChange and " Say when weather changes is enabled." or ""))
     end)
     local cancelButton = CreateFrame("Button", nil, panel, "SharedButtonSmallTemplate")
     cancelButton:SetPoint("RIGHT", importButton, "LEFT", -10, 0)
@@ -602,6 +612,11 @@ local function createUI()
         transferScroll:UpdateScrollChildRect()
         if not user then return end
         if transfer.mode == "export" then self:SetText(exportText or ""); self:HighlightText(); return end
+        local header = self:GetText():gsub("^\239\187\191", ""):gsub("\r\n?", "\n"):match("^%s*(.-)\n[ \t]*\n")
+        if header and (header:lower() .. "\n"):match("\nweather%-change[ \t]*:[ \t]*true[ \t]*\n") then
+            transferStatus:SetText("This book will automatically try to speak in /say when the weather changes. Click Import to enable it.")
+            return
+        end
         transferStatus:SetText("Click Import to save a new phrasebook. Duplicate names receive a numbered suffix.")
     end)
     transfer:SetScript("OnHide", function() transferInput:ClearFocus() end)

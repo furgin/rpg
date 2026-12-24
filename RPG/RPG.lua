@@ -85,7 +85,7 @@ local function confirmMessage(message, channel, guid, recipient)
     end
 end
 
-function RPG.HandleCommand(text, response)
+function RPG.HandleCommand(text, response, weatherChoices)
     local command, name, scope = RPG.ParseCommand(text)
     if not command then RPG.Print(name); return end
     if command == "ui" then RPG.ToggleUI(); return end
@@ -103,8 +103,9 @@ function RPG.HandleCommand(text, response)
                 local book = RPG.Books(bookScope)[key]
                 local seconds = RPG.CooldownRemaining(key, serverNow, clockNow, bookScope)
                 local sharedNote = book.alwaysActive and " (always active; still restarts shared cooldown)" or " including shared cooldown"
-                RPG.Print(string.format('Book "%s": cooldown %ss; %.2fs remaining%s. [%s]',
-                    key, book.cooldownSeconds or 0, seconds, sharedNote, RPG.ScopeLabel(bookScope)))
+                RPG.Print(string.format('Book "%s": cooldown %ss; %.2fs remaining%s. [%s]%s',
+                    key, book.cooldownSeconds or 0, seconds, sharedNote, RPG.ScopeLabel(bookScope),
+                    book.weatherChange and " Weather change: Say" or ""))
             end
         end
         local last = RPG.character.lastSay
@@ -124,6 +125,7 @@ function RPG.HandleCommand(text, response)
             for _, key in ipairs(RPG.BookNames(bookScope)) do
                 local book = RPG.Books(bookScope)[key]
                 RPG.Print("[" .. RPG.ScopeLabel(bookScope) .. "] " .. key .. " - " .. book.chance .. "%, " .. #book.phrases .. " phrases, cooldown " .. (book.cooldownSeconds or 0) .. "s"
+                    .. (book.weatherChange and "; say on weather change" or "")
                     .. (book.alwaysActive and "; always active; still restarts shared cooldown" or ""))
                 count = count + 1
             end
@@ -194,7 +196,8 @@ function RPG.HandleCommand(text, response)
         end
     end
     local categoryTarget
-    if not response and book.category and book.category ~= "none" then categoryTarget = target or RPG.WhisperTarget() end
+    local category = not weatherChoices and book.category or nil
+    if not response and category and category ~= "none" then categoryTarget = target or RPG.WhisperTarget() end
     local phrase, result, roll
     if response then
         local context = response.context
@@ -203,13 +206,17 @@ function RPG.HandleCommand(text, response)
             if candidate == response.phrase then phrase, result = candidate, "hit"; break end
         end
         result = result or "nomatch"
+    elseif weatherChoices then
+        -- The event already filtered this pool against a single weather reading.
+        result, roll = RPG.RollChance(book)
+        if result == "pass" then phrase, result = weatherChoices[math.random(#weatherChoices)], "hit" end
     else
         phrase, result, roll = RPG.Roll(book, nil,
             RPG.TargetCreatureType(), (target or categoryTarget) and (target or categoryTarget).name or RPG.TargetName(), RPG.TargetReaction(), RPG.TargetSocial())
     end
     if not response and RPG.db.debugRolls and result ~= "invalid" then
         if alwaysActive then
-            RPG.Print('Debug ["' .. key .. '"]: ALWAYS ACTIVE (chance and cooldowns bypassed; target conditions still apply; no chance roll).')
+            RPG.Print('Debug ["' .. key .. '"]: ALWAYS ACTIVE (chance and cooldowns bypassed; phrase conditions still apply; no chance roll).')
         elseif roll == nil then
             RPG.Print('Debug ["' .. key .. '"]: chance 0% -> MISS (no roll; chance is zero).')
         else
@@ -219,13 +226,13 @@ function RPG.HandleCommand(text, response)
                 roll < book.chance and "PASS" or "MISS"))
         end
         if result == "nomatch" then
-            RPG.Print('Debug ["' .. key .. '"]: SKIPPED (no phrases match the current target or expanded text exceeds 255 bytes; no phrase selected).')
+            RPG.Print('Debug ["' .. key .. '"]: SKIPPED (no phrases match the current target and weather or expanded text exceeds 255 bytes; no phrase selected).')
         end
     end
     if phrase then
         local attempt = { name = key, scope = bookScope, phrase = phrase, channel = channel,
             recipient = target and target.recipient, started = clockNow, inFlight = true,
-            category = book.category, categoryTarget = categoryTarget, isReply = response ~= nil }
+            category = category, categoryTarget = categoryTarget, isReply = response ~= nil }
         pendingSays[#pendingSays + 1] = attempt -- Install before a possible synchronous echo.
         local accepted = speak(phrase, channel, attempt.recipient)
         attempt.inFlight = false
@@ -245,13 +252,61 @@ function RPG.HandleCommand(text, response)
     return result
 end
 
+local function triggerWeatherBook(weather)
+    local overridden, context = {}
+    for _, scope in ipairs({ "character", "global" }) do
+        for _, name in ipairs(RPG.BookNames(scope)) do
+            local book, key = RPG.Books(scope)[name], name:lower()
+            if not overridden[key] and type(book) == "table" and book.weatherChange == true then
+                context = context or { creatureType = RPG.TargetCreatureType(), name = RPG.TargetName(),
+                    reaction = RPG.TargetReaction(), social = RPG.TargetSocial() }
+                local choices = RPG.EligiblePhrases(book, context.creatureType, context.name, context.reaction,
+                    context.social, weather)
+                if choices and #choices > 0 then
+                    -- One attempt per change, even on a chance miss or a blocked send.
+                    if RPG.db.debugRolls then
+                        RPG.Print('Weather change: ' .. (weather.intensity and weather.intensity .. " " or "")
+                            .. weather.type .. ' -> [' .. RPG.ScopeLabel(scope) .. '] "' .. name .. '".')
+                    end
+                    return RPG.HandleCommand('say ' .. scope .. ' "' .. name .. '"', nil, choices)
+                end
+            end
+            overridden[key] = true
+        end
+    end
+end
+
+local inWorld, lastWeather
+local function weatherChanged()
+    if not inWorld then return end
+    local weather = RPG.CurrentWeather()
+    if not weather then return end
+    local previous = lastWeather
+    -- A missing intensity is not a change. Keep the last comparable bucket.
+    if previous and previous.type == weather.type and not weather.intensity then return end
+    lastWeather = weather
+    if previous and (previous.type ~= weather.type or
+        (previous.intensity and previous.intensity ~= weather.intensity)) then
+        triggerWeatherBook(weather)
+    end
+end
+
 local events = CreateFrame("Frame")
 local versionCheck
 events:RegisterEvent("ADDON_LOADED")
 events:SetScript("OnEvent", function(self, event, ...)
     if versionCheck then versionCheck:OnEvent(event, ...) end
     if interactions then interactions:OnEvent(event, ...) end
-    if event == "CHAT_MSG_SAY" then
+    if event == "PLAYER_ENTERING_WORLD" then
+        inWorld, lastWeather = true, RPG.CurrentWeather()
+        return
+    elseif event == "PLAYER_LEAVING_WORLD" then
+        inWorld, lastWeather = false, nil
+        return
+    elseif event == "WEATHER_CHANGED" then
+        weatherChanged()
+        return
+    elseif event == "CHAT_MSG_SAY" then
         local message = ...
         confirmMessage(message, "SAY", select(12, ...))
         return
@@ -276,6 +331,11 @@ events:SetScript("OnEvent", function(self, event, ...)
     end
     self:RegisterEvent("CHAT_MSG_SAY")
     self:RegisterEvent("CHAT_MSG_WHISPER_INFORM")
+    self:RegisterEvent("PLAYER_ENTERING_WORLD")
+    if type(C_Weather) == "table" and type(C_Weather.GetCurrentWeather) == "function"
+        and pcall(self.RegisterEvent, self, "WEATHER_CHANGED") then
+        self:RegisterEvent("PLAYER_LEAVING_WORLD")
+    end
     self:UnregisterEvent("ADDON_LOADED")
     local version = C_AddOns.GetAddOnMetadata(addonName, "Version") or "unknown"
     local startup = "|cff3399ffRPG Phrasebooks:|r |cffffffff" .. version .. "|r"
@@ -289,7 +349,7 @@ events:SetScript("OnEvent", function(self, event, ...)
     if RPG.CreateInteractions then interactions = RPG.CreateInteractions(); RPG.interactions = interactions end
     if interactions then self:RegisterEvent("CHAT_MSG_ADDON") end
     if versionCheck then
-        for _, eventName in ipairs({ "PLAYER_ENTERING_WORLD", "GROUP_JOINED", "GROUP_LEFT",
+        for _, eventName in ipairs({ "GROUP_JOINED", "GROUP_LEFT",
             "GROUP_ROSTER_UPDATE", "PLAYER_GUILD_UPDATE", "CHAT_MSG_ADDON" }) do
             self:RegisterEvent(eventName)
         end

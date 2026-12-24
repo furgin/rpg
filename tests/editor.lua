@@ -21,7 +21,7 @@ test("external tagged lists import unchanged without requiring book settings", f
 end)
 
 test("whole-book transfer round trips every setting and all conditions", function()
-    local text = "[target=humanoid] [reaction=friendly] [social=guild,recent-group] Good to see you, {target}!"
+    local text = "[target=humanoid] [reaction=friendly] [social=guild,recent-group] [weather=rain,snow] [intensity=light,medium] Good to see you, {target}!"
     local book = assert(RPG.BuildBook("Greetings: dawn", "1.25%", text, 12.5, true))
     local exported = assert(RPG.ExportPhrasebook(" Greetings: dawn ", book, true))
     equal(exported, "# RPG Phrasebook 1\nname: Greetings: dawn\nchance: 1.25\ncooldown: 12.5\nalways-active: true\n\n" .. text)
@@ -85,6 +85,29 @@ test("invalid transfers reject unknown versions, malformed metadata and invalid 
     end
     local result = assert(RPG.ImportPhrasebook('os.execute("something")'))
     equal(result.phrases[1].text, 'os.execute("something")')
+end)
+
+test("weather trigger metadata is optional, strictly boolean and round trips through both scopes", function()
+    local legacy = "# RPG Phrasebook 1\nname: Travel\nchance: 100\ncooldown: 30\nalways-active: false\n\n[weather=rain] Rain"
+    local book = assert(RPG.ImportPhrasebook(legacy))
+    equal(book.weatherChange, false)
+    equal(RPG.ExportPhrasebook("Travel", book, true), legacy)
+    local enabled = legacy:gsub("\n\n", "\nweather-change: true\n\n")
+    book = assert(RPG.ImportPhrasebook(enabled))
+    equal(book.weatherChange, true)
+    equal(RPG.ExportPhrasebook("Travel", book, true), enabled)
+    equal(RPG.ExportPhrasebook("Travel", book, false), "[weather=rain] Rain")
+    for _, bad in ipairs({ "yes", "1", "", "true\nweather-change: false" }) do
+        equal(RPG.ImportPhrasebook((enabled:gsub("true", bad))), nil)
+    end
+    equal(RPG.ImportPhrasebook((enabled:gsub("true", "false"))).weatherChange, false)
+    equal(RPG.BuildBook("Bad", 100, "Hello", 0, false, { weatherChange = "true" }), nil)
+    RPG.Initialize({ books = { Travel = book, Old = { phrases = {}, weatherChange = "true" } } }, {})
+    equal(RPG.db.books.Old.weatherChange, false)
+    assert(RPG.SaveBook("Travel", "Road", 50, nil, 60))
+    assert(RPG.MoveBook("Road", "global", "character"))
+    RPG.Initialize(RPG.db, RPG.character)
+    equal(RPG.character.books.Road.weatherChange, true)
 end)
 
 test("whole-book validation reports physical input line numbers", function()

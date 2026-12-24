@@ -2699,6 +2699,127 @@ test("social mismatches in always active character books never send or fall back
     instanceType, echoOnSend = "none", false
 end)
 
+test("weather tags normalize, reject invalid restrictions and preserve legacy literals", function()
+    local text = "[ INTENSITY = Medium,HEAVY,medium ][weather=Rain,Snow,rain] [reaction=Friendly] Hello"
+    local phrases = assert(RPG.ParsePhrases(text))
+    equal(RPG.FormatPhrases(phrases), "[reaction=friendly] [weather=rain,snow] [intensity=medium,heavy] Hello")
+    local literal = { "[weather=rain] Original" }
+    RPG.MigratePhrases(literal)
+    equal(RPG.FormatPhrases(literal), "\\[weather=rain] Original")
+    for _, tags in ipairs({
+        "[weather=]", "[weather=fog]", "[weather=snow,]", "[weather=rain][Weather=snow]",
+        "[intensity=]", "[intensity=high]", "[intensity=light,,heavy]", "[intensity=medium][INTENSITY=heavy]",
+    }) do
+        local invalid, err = RPG.ParsePhrases("Good\n\n" .. tags .. " Bad")
+        equal(invalid, nil)
+        assert(err:find("Line 3:", 1, true), err)
+    end
+    for _, bad in ipairs({ { weatherTypes = { "fog" } }, { intensities = {} }, { intensities = "heavy" } }) do
+        bad.text = "Restricted"
+        equal(RPG.FormatPhrases({ bad }), nil)
+        equal(RPG.EligiblePhrases({ phrases = { bad } }), nil)
+    end
+end)
+
+local function withWeather(run)
+    local oldEnum, oldWeather, oldSecret = Enum, C_Weather, issecretvalue
+    local types = { Clear = 0, Rain = 11, Snow = 12, Sandstorm = 13, Miscellaneous = 14 }
+    local state = { calls = 0, info = { type = types.Rain, intensity = 0.5 } }
+    Enum = { WeatherType = types }
+    C_Weather = { GetCurrentWeather = function()
+        state.calls = state.calls + 1
+        return state.info
+    end }
+    local ok, err = pcall(run, state, types)
+    Enum, C_Weather, issecretvalue = oldEnum, oldWeather, oldSecret
+    if not ok then error(err, 0) end
+end
+
+test("weather types work without a target and a single live reading covers the whole pool", function()
+    withWeather(function(state, types)
+        local book = assert(RPG.BuildBook("Travel", 100, table.concat({
+            "[weather=clear] Clear", "[weather=rain] Rain", "[weather=snow] Snow",
+            "[weather=sandstorm] Sandstorm", "[weather=miscellaneous] Miscellaneous",
+            "[intensity=medium] Medium",
+        }, "\n")))
+        equal(RPG.EligiblePhrases({ phrases = { "Old" } })[1], "Old")
+        equal(state.calls, 0)
+        local count = 0
+        for name, value in pairs(types) do
+            state.info.type = value
+            local choices = RPG.EligiblePhrases(book)
+            count = count + 1
+            equal(state.calls, count)
+            equal(table.concat(choices, ","), name == "Clear" and name or name .. ",Medium")
+        end
+    end)
+end)
+
+test("weather intensity uses thirds and excludes clear skies even at zero", function()
+    withWeather(function(state, types)
+        local book = assert(RPG.BuildBook("Weather", 100,
+            "[intensity=light] Light\n[intensity=medium] Medium\n[intensity=heavy] Heavy"))
+        for _, case in ipairs({
+            { 0, "Light" }, { 0.333, "Light" }, { 1 / 3, "Medium" }, { 0.666, "Medium" },
+            { 2 / 3, "Heavy" }, { 1, "Heavy" },
+        }) do
+            state.info.intensity = case[1]
+            equal(table.concat(RPG.EligiblePhrases(book)), case[2])
+        end
+        state.info = { type = types.Clear, intensity = 0 }
+        equal(#RPG.EligiblePhrases(book), 0)
+    end)
+end)
+
+test("weather alternatives combine with target groups, name expansion and ordinary lines", function()
+    withWeather(function(state, types)
+        local book = assert(RPG.BuildBook("Weather", 100, "General\n"
+            .. "[target=humanoid] [reaction=friendly] [social=guild] [weather=rain,snow] [intensity=medium,heavy] Hi {target}"))
+        local function choices(name, guild)
+            return table.concat(RPG.EligiblePhrases(book, "humanoid", name, "friendly", { guild = guild }), ",")
+        end
+        equal(choices("Ada", true), "General,Hi Ada")
+        equal(choices(nil, true), "General")
+        equal(choices("Ada", false), "General")
+        state.info = { type = types.Snow, intensity = 1 }
+        equal(choices("Ada", true), "General,Hi Ada")
+        state.info.intensity = 0.1
+        equal(choices("Ada", true), "General")
+        state.info = { type = types.Sandstorm, intensity = 1 }
+        equal(choices("Ada", true), "General")
+    end)
+end)
+
+test("missing, secret and invalid weather data exclude only lines that need it", function()
+    withWeather(function(state, types)
+        local secret = {}
+        issecretvalue = function(value) return rawequal(value, secret) end
+        local book = assert(RPG.BuildBook("Travel", 100,
+            "Plain\n[weather=clear] Clear\n[weather=rain] Rain\n[intensity=medium] Medium"))
+        local function pool() return table.concat(RPG.EligiblePhrases(book), ",") end
+        for _, value in ipairs({ secret, "0.5", -1, 1.1, 0/0, math.huge }) do
+            state.info.intensity = value
+            equal(pool(), "Plain,Rain")
+        end
+        state.info.intensity = nil
+        equal(pool(), "Plain,Rain")
+        for _, value in ipairs({ secret, false, {}, { type = secret, intensity = 0.5 }, { type = 99, intensity = 0.5 } }) do
+            state.info = value
+            equal(pool(), "Plain")
+        end
+        state.info, state.calls = nil, 0
+        equal(pool(), "Plain")
+        equal(state.calls, 1)
+        C_Weather.GetCurrentWeather = function() error("unavailable") end
+        equal(pool(), "Plain")
+        C_Weather = nil
+        equal(pool(), "Plain")
+        C_Weather = { GetCurrentWeather = function() return { type = types.Rain, intensity = 0.5 } end }
+        Enum = nil
+        equal(pool(), "Plain")
+    end)
+end)
+
 local function withWhisperTarget(run)
     local oldName, oldGUID, oldPlayer, oldSecret = UnitName, UnitGUID, UnitIsPlayer, issecretvalue
     local state = { first = "Traveler", surname = "Dawnfield", guid = "Player-WhisperTarget", player = true, nameReads = 0 }

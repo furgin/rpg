@@ -2,8 +2,8 @@
 
 A small, dependency-free World of Warcraft Forever add-on. Create named
 phrasebooks, choose how often they speak, and invoke them from a macro. Phrases
-can use your target's name and conditions for creature type, attitude, or social
-relationship. Supports public speech and whispers to a selected player.
+can use your target's name and depend on creature type, attitude, social
+relationship, or local weather. Supports public speech and whispers to a selected player.
 Categorized books can also notify another RPG user and offer or automatically
 speak a response from that player's own phrasebooks.
 
@@ -133,8 +133,9 @@ See the [user guide](docs/USER_GUIDE.md#import-and-export) for details.
 | --- | --- |
 | **Chance** | Independent percentage per eligible invocation; 0 never passes and 100 always passes the chance check. |
 | **Book cooldown** | Minimum wait for this book; 0 turns it off. |
+| **Say when weather changes** | Optionally try a public `/say` when the local weather type or intensity level changes. Off by default. |
 | **Shared cooldown** | Account-wide setting in Options that limits ordinary books across both scopes; timing is tracked per character. |
-| **Always active** | Bypasses chance and both cooldown waits. Target conditions, location suppression, and chat restrictions still apply. Its sends restart the shared cooldown for ordinary books. |
+| **Always active** | Bypasses chance and both cooldown waits. Phrase conditions, location suppression, and chat restrictions still apply. Its sends restart the shared cooldown for ordinary books. |
 | **Location suppression** | Options can silence all books in battlegrounds/arenas or dungeon instances. Private previews remain available. |
 | **Category** | None, Greeting, Goodbye, Thanks, or Congratulations. A confirmed line can send a hidden notification to your selected player. |
 | **Responds to / Reply mode** | Match an incoming category and choose Auto (random reply), Prompt (choose a line), or Ignore (do nothing; the default). |
@@ -148,7 +149,14 @@ greeting loops. If WoW rejects an Auto reply, RPG offers a prompt instead.
 See [categories and replies](docs/USER_GUIDE.md#categories-and-replies).
 
 Each usable phrase entry has equal selection odds. **Creature type**,
-**Attitude**, and **Relationship** selectors restrict which entries qualify.
+**Attitude**, and **Relationship** selectors restrict which targets qualify.
+Use **Weather** and **Weather intensity** for lines about local conditions.
+For example, `[weather=rain,snow] [intensity=heavy] We'd best find shelter.`
+in an import matches heavy rain or snow. To speak automatically, enable
+**Book settings → Say when weather changes** and click **Apply**. The
+[weather trigger](docs/USER_GUIDE.md#say-when-weather-changes) works without
+a macro. Weather tags alone only filter the available lines.
+
 `{target}` inserts the selected target's readable name; include name-free lines
 if the book should work without a target. Spoken text must fit within **255 UTF-8
 bytes**, including expanded names. Book names allow up to **64 bytes**.
@@ -175,7 +183,7 @@ place. WoW writes changes to disk on logout or `/reload`.
 ## Troubleshooting
 
 - **Nothing is spoken:** try **Preview**, then enable **Show debug rolls and addon
-  messages (only you)** under Options. Check chance, cooldowns, target conditions, and
+  messages (only you)** under Options. Check chance, cooldowns, phrase conditions, and
   location suppression. A debug `PASS` confirms the roll, not chat delivery.
 - **Whisper is skipped:** select a player with a readable full name and identity.
   NPCs and missing targets cannot receive these whispers; there is no public-chat

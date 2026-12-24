@@ -13,6 +13,8 @@ import text; no repository download or code verification is needed to create boo
 - [Categories and replies](#categories-and-replies)
 - [Import and export](#import-and-export)
 - [Target conditions](#target-conditions)
+- [Weather conditions](#weather-conditions)
+  - [Say when weather changes](#say-when-weather-changes)
 - [Macros](#macros)
   - [Macro conditionals](#macro-conditionals)
 
@@ -85,10 +87,10 @@ chance and other settings now or later in **Book settings**.
 Use **Add phrase** to enter spoken text, or click an existing row to edit it.
 Each row shows its text and conditions. Hover to read the full contents.
 
-The phrase dialog has three condition selectors: **Creature type**, **Attitude**,
-and **Relationship**. Check the values you want and click **Done**, or choose
-**Any** to remove that group's restriction. Their matching rules are described
-under [target conditions](#target-conditions).
+Use **Creature type**, **Attitude**, and **Relationship** for
+[target conditions](#target-conditions). Use **Weather** and **Weather intensity**
+for [local weather](#weather-conditions). Check the values you want and click
+**Done**, or choose **Any** to remove that group's restriction.
 
 **Insert target name** inserts `{target}` at the cursor. The byte count helps
 keep spoken text within 255 UTF-8 bytes. This field accepts literal text: typing
@@ -124,7 +126,7 @@ decimal seconds, and allow values up to 86400 seconds. For example, a shared
 cooldown of 10 seconds and a Shadow Bolt cooldown of 30 seconds allow another
 ordinary book after 10 seconds while Shadow Bolt waits 30 seconds.
 
-Say and whisper share these limits. Chance misses, target mismatches, and
+Say and whisper share these limits. Chance misses, unmet phrase conditions, and
 previews do not start a cooldown. A send attempt accepted by the chat API reserves
 the cooldown even if no delivery confirmation arrives. Cooldowns survive reloads
 and can still be active after editing, renaming, or moving a book. Their history
@@ -138,7 +140,7 @@ Enable **Always active** in **Book settings** and click **Apply** to
 bypass chance and both cooldown waits, even with chance set to 0. The disabled
 chance and book cooldown fields retain their values for when you turn it off.
 
-Target conditions, readable-name requirements, location suppression, and WoW
+Phrase conditions, readable-name requirements, location suppression, and WoW
 chat restrictions still apply. Always active sends restart the shared cooldown
 for ordinary books and record book timing. Turning the flag off restores the
 usual checks using that history. The flag does not invoke the book automatically.
@@ -199,7 +201,8 @@ you change targets. Creature-type, attitude, and relationship conditions use
 readable sender data only when you had that player selected as the notification
 arrived. Otherwise those conditions are unavailable; plain lines and sender-name
 lines can still qualify. Include some unrestricted lines for responses that
-should work without targeting the sender.
+should work without targeting the sender. Weather conditions use your own
+local weather, including when you click a prompted reply.
 
 Only one response book is selected: Character books take precedence, then names
 sort alphabetically within each scope. A same-named Character book overrides
@@ -240,7 +243,7 @@ unchanged.
    bullets, or explanations. Use the whole-book format, including its header,
    name, and settings; see the [complete format](../PHRASEBOOK_AGENT_GUIDE.md#whole-book-transfer-format).
 2. Click **Import**. The add-on parses the text and reads the name, chance,
-   cooldown, Always active, and any category/reply settings directly from it. If parsing fails, the
+   cooldown, Always active, weather trigger, and any category/reply settings directly from it. If parsing fails, the
    dialog shows an error and leaves all books unchanged.
    Invalid phrases identify their input line; correct the text and try again.
 3. A duplicate name in the chosen scope receives the first available numbered
@@ -264,7 +267,7 @@ export when asking an agent to revise or extend an existing book.
 
 ## Target conditions
 
-Conditions use the **current selected target**. Several values in one group
+Target conditions use the **current selected target**. Several values in one group
 mean **OR**; different restricted groups mean **AND**. For imports, commas list
 alternatives within a tag, and each tag may appear only once per line. Tags are
 metadata and are never spoken.
@@ -353,6 +356,72 @@ Leave room for names and keep a name-free fallback when the book should work
 without a target. Only `Charge!` in this example qualifies without one. Saved
 and exported text retains the templates; preview and chat show the expanded text.
 
+## Weather conditions
+
+In **Add phrase** or **Edit phrase**, select **Weather**, **Weather intensity**,
+or both. For example, choose **Rain** and **Snow** under Weather and **Heavy**
+under Weather intensity for a line about finding shelter. Leave **Any** selected
+in a group to ignore it. Weather works without a target.
+
+For imports, place the tags before the spoken text.
+
+```text
+[weather=clear] A fine day for the road.
+[weather=rain] [intensity=light] A little drizzle never hurt anyone.
+[weather=rain,snow] [intensity=medium,heavy] Let's get under cover.
+[weather=sandstorm] Keep the sand out of your eyes.
+[intensity=heavy] We should turn back.
+[reaction=friendly] [weather=snow] Mind the ice, {target}.
+```
+
+The five weather values are `clear`, `rain`, `snow`, `sandstorm`, and
+`miscellaneous`. The last is a distinct type reported by WoW. Clear skies have
+no intensity. Leave **Weather intensity** set to **Any** for clear skies.
+
+RPG divides a non-clear weather reading into three ranges.
+
+| Intensity | Reading |
+| --- | --- |
+| `light` | 0 up to but excluding 1/3 |
+| `medium` | 1/3 up to but excluding 2/3 |
+| `heavy` | 2/3 through 1 |
+
+Each phrase must match all its groups. The intensity-only example can match
+any heavy non-clear weather. If WoW cannot report the weather, lines requiring
+it are skipped. If only intensity is missing, type-only lines can still match.
+Unrestricted lines share the same random pool as matching weather lines.
+
+RPG checks your local weather when picking a phrase for Say, Whisper, Preview
+or a reply. To check what WoW reports, run `/dump C_Weather.GetCurrentWeather()`
+in chat.
+
+### Say when weather changes
+
+Select a phrasebook, open **Book settings**, check **Say when weather changes**,
+and click **Apply**. The setting defaults to off. When enabled, RPG tries
+one public `/say` when WoW reports a change in weather type or a move between
+light, medium, and heavy. You can still use the book manually.
+
+For example, light rain becoming heavy rain can trigger a line. Two readings
+within light rain count as the same weather. Entering the world, including
+after `/reload`, establishes the starting conditions silently. Missing data
+doesn't count as a change.
+
+- Phrases match the **new** weather. Include `[weather=clear]` to comment when
+  the skies clear. Omit plain lines if the book should speak only in specific
+  weather. A book without weather tags can react to any change.
+- RPG looks for an enabled book with a matching phrase, checking **Character**
+  before **Global**, then alphabetically within each scope. A same-named
+  Character book overrides Global even if its trigger is off.
+- Only the first matching book gets an attempt. Chance, cooldowns, Always
+  active, target conditions, and location suppression work as for manual Say.
+  A skipped or blocked attempt ends there. WoW may block automatic chat.
+- This trigger never whispers or sends category notifications. The **Say** and
+  **Whisper** buttons beside the macro field affect the copied macro only.
+- Whole-book exports include `weather-change: true` when enabled. Importing
+  that setting enables automatic speech. Clear the checkbox and click **Apply**
+  to switch it off. Use `/rpg list` to see which books have the trigger enabled.
+
 ## Macros
 
 The [README quick start](../README.md#quick-start) has a basic spell macro.
@@ -369,7 +438,7 @@ To exclude missing, dead, or non-attackable targets before casting and invoking:
 ```
 
 These checks do not prove that the cast worked; range, line of sight, mana,
-cooldowns, and interruptions still matter. Conditions and `{target}` use the
+cooldowns, and interruptions still matter. Target conditions and `{target}` use the
 selected target even if a spell macro casts at a mouseover, focus, or the player.
 
 The PvP and dungeon suppression options can silence announcements while
@@ -406,7 +475,7 @@ Other lines in the macro run as usual.
 Each branch uses normal RPG syntax. Quote names with spaces. Specify
 `character` or `global` to select that scope, or omit it to prefer Character.
 The chosen command follows the usual rules for chance, cooldowns, Always
-active, location suppression, and target conditions. A failed roll, unavailable
+active, location suppression, and phrase conditions. A failed roll, unavailable
 book, or skipped whisper **never tries a later branch**. Use `preview` to test
 the selection privately without chance or cooldowns.
 
@@ -468,7 +537,7 @@ To change delivery while keeping the same book, hold Shift to whisper.
 #### How macro conditions and phrase conditions work together
 
 WoW chooses the **command**. RPG then filters **phrases within the chosen book**
-using [creature type, attitude, and relationship](#target-conditions). For
+using [target conditions](#target-conditions) and [weather conditions](#weather-conditions). For
 example, `[pet:bear]` can choose **Bear Attack**, where a phrase tagged
 `[target=undead]` only qualifies against undead. WoW's `[harm]` can match an
 attackable neutral creature that RPG still classifies as neutral.

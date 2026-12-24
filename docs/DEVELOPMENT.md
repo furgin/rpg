@@ -121,7 +121,7 @@ line revalidates the book, exact line, cooldowns and location. Responses pass
 through the ordinary chat/confirmation pipeline with an `isReply` marker that
 prevents further category notifications. There are no automatic send retries.
 
-Sender names come from the addon event. Other conditions are captured only when
+Sender names come from the addon event. Other target data is captured only when
 the selected player's full address matches that sender. Unknown sender data
 never inherits an unrelated target's conditions. A response retains its sender,
 context and original delivery after target changes. Changing, deleting, renaming
@@ -158,6 +158,33 @@ On Forever, the API returns a player's first name and surname separately. RPG no
 Location checks use `C_PvP.IsBattleground()` and `C_PvP.IsArena()`, both exposed in [Forever's PvP API definitions](https://github.com/Gethe/wow-ui-source/blob/forever/Interface/AddOns/Blizzard_APIDocumentationGenerated/PvpInfoDocumentation.lua). Actual location reporting still needs verification in the running client.
 
 The add-on checks the current location with [Forever's `IsInInstance()` API](https://github.com/Gethe/wow-ui-source/blob/forever/Interface/AddOns/Blizzard_APIDocumentationGenerated/InstanceDocumentation.lua) on every `/rpg say` or `/rpg whisper` attempt. Dungeon suppression skips the roll and chat send, leaves cooldown reservations and last-success history untouched, and reports a private skip reason when debugging is enabled. Your spell macros, private previews, and editor continue working. Leaving the dungeon allows subsequent macro presses to use the book's chance and cooldown rules; nothing is queued for later. Actual location reporting still needs an in-game check.
+
+### Weather conditions
+
+`RPG.EligiblePhrases` reads [`C_Weather.GetCurrentWeather()`](https://braden1996.github.io/wow-forever-luau-types/api/namespaces/C_Weather/)
+once per scan if any line has a weather or intensity tag. It compares
+[`WeatherInfo.type`](https://braden1996.github.io/wow-forever-luau-types/api/structures/WeatherInfo/)
+against [`Enum.WeatherType`](https://braden1996.github.io/wow-forever-luau-types/api/enums/WeatherType/).
+RPG assumes a normalized 0–1 intensity and assigns the three [buckets](USER_GUIDE.md#weather-conditions)
+using cutoffs of 1/3 and 2/3. Clear skies and unknown types have no bucket.
+Unreadable or out-of-range intensity leaves a known type usable. Prompted replies recheck local
+weather at send time while retaining the original sender context.
+
+The [`WEATHER_CHANGED` event](https://braden1996.github.io/wow-forever-luau-types/api/events/WEATHER_CHANGED/)
+has no payload. `RPG.lua` samples `RPG.CurrentWeather()` once per event and
+compares normalized types and buckets with the previous reading in this world.
+The first readable type and first known bucket establish baselines. The
+listener updates them before attempting speech so a duplicate event cannot
+retry a failed send. Entering or leaving the world resets the comparison.
+
+All candidate books use the same weather and target readings. The first
+eligible pool goes through `RPG.HandleCommand` for Say and uses `RPG.RollChance`
+once. Automatic weather lines never start social interactions. See the
+[selection rules](USER_GUIDE.md#say-when-weather-changes).
+
+The optional `weatherTypes` and `intensities` lists and book flag `weatherChange`
+use the existing saved records and version 1 transfer format. Unset triggers
+default to false. Older builds reject the new tags and `weather-change` header.
 
 ### Saved-data upgrades
 
@@ -227,6 +254,18 @@ Sources: [Forever's Blizzard chat API definitions](https://github.com/Gethe/wow-
     and receives the whisper. Check a chance miss and a cooldown skip never
     try the next branch. Verify `/rpg` alone and ordinary quoted names such as
     `"Hello; [friend]"` still work.
+
+27. Run `/dump C_Weather.GetCurrentWeather()` and `/dump Enum.WeatherType`.
+    Compare the local readings with editor and slash previews using the
+    [weather examples](USER_GUIDE.md#weather-conditions). Check the intensity
+    scale in different weather, including clear skies. Test with no target and
+    a friendly target. Verify the five selectors fit, the tags survive export
+    and import, and a book with the trigger off produces no automatic chat.
+28. Enable **Say when weather changes** on one 100% book in a suitable
+    location. Watch `WEATHER_CHANGED` in `/etrace`. Verify login and duplicate
+    readings are quiet, and type or bucket changes attempt one matching Say.
+    Check chat restrictions, cooldowns, and `/rpg status` after a confirmed
+    line. Disable the trigger and check manual Say still works.
 
 For Lua diagnostics, use `/console scriptErrors 1`, then `/reload`. Disable that setting afterward with `/console scriptErrors 0` if desired.
 

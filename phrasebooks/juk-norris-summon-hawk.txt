@@ -1,0 +1,16 @@
+# RPG Phrasebook 1
+name: Summon Hawk
+chance: 5
+cooldown: 30
+always-active: false
+
+Come, hawk! Da sky's been gettin' too comfortable.
+Juk Norris calls. Bring feathers and a bad attitude.
+Lend me ya eyes, feathered friend. Mine keep gettin' distracted by dinner.
+Da hunt could use a better view.
+Time to put a little talon in dis operation.
+Come, little hunter. Let's make da clouds nervous.
+I'll watch da trail. You watch everythin' above it.
+Answer da call, hawk. We got trouble worth circlin'.
+Come, hawk! Try not to mistake my hair for a nest.
+Feathered friend, if ya spot trouble, save some for me.

@@ -1,0 +1,24 @@
+# RPG Phrasebook 1
+name: Hello
+chance: 100
+cooldown: 0
+always-active: false
+category: greeting
+responds-to: greeting
+reply-mode: prompt
+
+Juk Norris at ya service. Keep ya enemies where I can see 'em.
+Well met, {target}. Ya walk loud, but ya look friendly.
+Taz'dingo, {target}! Got a good tale to trade?
+Easy now. If I were huntin' ya, dis greeting would be much shorter.
+Good to see ya. Heard of any tracks worth followin'?
+Come closer, {target}. I only bite when da rations run out.
+Da jungle sends its regards. I brought mine in person.
+Well met! Bow's lowered, ears are open.
+Ah, fresh company! Tell me ya brought better conversation than da last boar.
+Stay a while, {target}. Even Juk Norris takes a break between legends.
+[social=guild] Hello, Knight! Good to see a familiar crest on da trail.
+[social=guild] Hello, Knights! Juk Norris reporting for questionable decisions.
+[social=guild] Well met, {target}! Another Knight means another good reason to light da campfire.
+[social=guild] Greetings, Knights Unrelenting! What trouble we trackin' today?
+[social=guild] Hello, Knight! Save me a seat, a story, and somethin' roasted.
